@@ -41,8 +41,9 @@ print(origin());         // top-level expression — runs at startup
 | `bool`         | `true`, `false`                          |                                                    |
 | `str`          | `"hi"`, `t"x={n}"`                       | UTF-8. `t"..{expr}.."` interpolates; `+` coerces.  |
 | `json`         | `{"k": 1}`, `[1, 2, 3]`                  | Tagged-union for objects/arrays/scalars at runtime.|
-| `array<T>`     | `[1, 2, 3]`                              | `T` ∈ `int / float / str / bool / json`.           |
+| `array<T>`     | `[1, 2, 3]`                              | `T` ∈ `int / float / str / bool / json` (+ `u8…u64 / f32`, below). |
 | `void`         | —                                        | Function return only — no values of type `void`.   |
+| `u8 u16 u32 u64 f32` | `5u`, `255u8`, `1.5f`              | Fixed-width — see the next section.                |
 | `<TypeName>`   | `Point p = { x: 1, y: 2 };`              | User-declared via `type`.                          |
 
 `var` (and its alias `let`, untyped) and `null` are also keywords — `var`
@@ -53,6 +54,113 @@ for `json` slots and unset variables.
 `{expr}` is evaluated and stitched in. It always yields a `str` (even
 `t"{n}"`); write a literal brace as `\{` / `\}`. Plain `+` also works and
 coerces — `"n=" + 5` is `"n=5"`, no `toString()` needed.
+
+## Fixed-width numeric types
+
+Since 3.48 (K047) five fixed-width numeric types sit **next to** `int`
+(64-bit signed) and `float` (64-bit IEEE 754) — those two are unchanged.
+
+| Type  | Width  | Range / precision                 | Arithmetic                                                     |
+| ----- | ------ | --------------------------------- | -------------------------------------------------------------- |
+| `u8`  | 1 byte | `0 .. 255`                        | wraps modulo 2⁸; `/` `%` unsigned; `>>` logical; `<` unsigned  |
+| `u16` | 2      | `0 .. 65535`                      | wraps modulo 2¹⁶                                               |
+| `u32` | 4      | `0 .. 4294967295`                 | wraps modulo 2³²                                               |
+| `u64` | 8      | `0 .. 18446744073709551615`       | wraps modulo 2⁶⁴                                               |
+| `f32` | 4      | IEEE 754 single (~7 digits)       | really single precision (no promotion to f64 and back)         |
+
+The names are **contextual**: `u32 x;`, `func f(f32 v): u32`, `u8[] px`,
+`type V { f32 x; u8 r; }` are types, but `float f32 = 1.0;` is still a valid
+variable name and `u32(x)` is a conversion call.
+
+### Literals
+
+| Spelling        | Type  |
+| --------------- | ----- |
+| `5u`, `0xFFu`   | `u32` |
+| `255u8`, `7u16`, `5u32`, `18446744073709551615u64` | as written |
+| `1.5f`, `2f`, `1e3f`, `0.5f32` | `f32` |
+
+`u` / `f` follow C and GLSL — the Tulpar shader subset (`.tprs`) writes
+`1u` / `0.5f` exactly like the GLSL it replaces; the explicit-width forms
+(`u8`, `u64`) cover what a single letter cannot. A suffixed literal must fit
+its type (`256u8` is a compile error, not a silent wrap).
+
+An **unsuffixed** literal adapts to its context when it fits (Go/Rust
+constant rule): `u32 x = 5;`, `a + 1` with `u32 a`, `f32 g = 0.5;`,
+`push(px, 7)` into a `u8[]`. `u8 b = 300;` and `u32 k = -1;` are compile
+errors.
+
+### Conversions
+
+Implicit **only** for lossless widening:
+
+- `u8 → u16 → u32 → u64`
+- `u8 / u16 / u32 → int` (every value fits in i64)
+- `f32 → float`
+
+Everything else — narrowing, a sign change, int ↔ float — needs an explicit
+conversion call: `u8(x)`, `u16(x)`, `u32(x)`, `u64(x)`, `f32(x)`, `i64(x)`
+(→ `int`), `f64(x)` (→ `float`). The behaviour is defined for every input
+(no undefined behaviour, same rules as Rust's `as`):
+
+| From → to                | Rule                                                      | Example                       |
+| ------------------------ | --------------------------------------------------------- | ----------------------------- |
+| integer → `uN`           | **wraps** (keeps the low N bits)                          | `u8(300) == 44`, `u32(-1) == 4294967295` |
+| float / `f32` → `uN`     | **saturates**, truncates toward zero, NaN → 0             | `u8(300.7) == 255`, `u8(-3.5) == 0` |
+| float / `f32` → `int`    | saturates, toward zero, NaN → 0                           | `i64(f32(2.75)) == 2`         |
+| `u64` → `int`            | bit pattern kept                                          | `i64(u64(-1)) == -1`          |
+| integer → `f32` / float  | nearest representable value                               | `f32(16777217) == 16777216`   |
+| `float` → `f32`          | rounds to nearest (overflow → ±inf)                       | `f32(0.1)` = 0.100000001490116… |
+| string → any of these    | compile error — parse with `toInt` / `toFloat`            |                               |
+
+### Mixed operations are errors
+
+There is **no C-style silent promotion**. A binary operator whose operands
+are a fixed-width type and a different family is a compile error asking for
+an explicit conversion:
+
+```tulpar
+u32 x = 1u;
+int y = 2;
+print(x + y);          // error: 'u32 + int': mixed-type operation is never implicitly promoted
+print(x + u32(y));     // 3
+```
+
+Within one family the narrower operand widens (`u8 + u32 → u32`);
+`f32 (op) float` widens the `f32` and computes in f64. Unary minus on an
+unsigned value is an error (write `0u - x` if wrapping is intended); `~x`
+flips the bits within the width. Shifts: the result has the left operand's
+type, the count may be any integer, and a count ≥ the width gives `0`.
+Unsigned division by zero raises the same catchable runtime error as `int`.
+
+### Structs, arrays, FFI
+
+- Struct fields are stored at their real width with C layout:
+  `type Rgba { u8 r; u8 g; u8 b; u8 a; }` is 4 bytes. (Before 3.48 an `f32`
+  field *read* as `float`; it now reads as `f32` — `float v = p.x` still
+  works, `p.x != 0.1` now compares in f32 because the literal adapts.)
+- `u32[] a`, `f32[] v`, `u8[] px` are contiguous buffers at element width
+  (`u8[]` = 1 byte per element): literals, `push`, `pop`, `remove_at`, `len`,
+  `a[i]`, `a[i] += …`, `for (x in a)` (x is the element type), and
+  `print`/`toJson` show plain numbers.
+- Native extensions (`tulpar-ext.json`): `u8`/`uint8_t`, `u16`/`uint16_t`,
+  `u32`/`uint32_t`, `u64`/`uint64_t` and `f32` map **one-to-one** — a C
+  `uint32_t` returning `0xFFFFFFFFu` is `4294967295` in Tulpar (not `-1`),
+  an `f32` parameter travels as a real single-precision float. In the
+  manifest `float` keeps its historical meaning (Tulpar `float` = C
+  `double`); spell C `float` as `f32`.
+
+### Known limits
+
+- A `u64` ≥ 2⁶³ that escapes into a **dynamic** container (`json`, an untyped
+  array, an untyped parameter) is stored as its bit pattern and shows as a
+  negative `int` there; typed paths (`print(x)`, `toString`, `"…" + x`, struct
+  and `u64[]` printing) print it unsigned.
+- `print(f32)` writes the value's exact double expansion
+  (`print(0.1f)` → `0.10000000149011612`), like an `f32` struct field always did.
+- A fixed-width local or parameter cannot yet be captured by a closure
+  (compile error, not a silent copy). `call("f", …)` bypasses the call-site
+  check and converts with the explicit-conversion rules.
 
 ## Variables
 

@@ -41,8 +41,9 @@ print(origin());         // top-level ifade — başlangıçta çalışır
 | `bool`         | `true`, `false`                           |                                                     |
 | `str`          | `"merhaba"`, `t"x={n}"`                   | UTF-8. `t"..{expr}.."` interpolasyon; `+` çevirir.  |
 | `json`         | `{"k": 1}`, `[1, 2, 3]`                   | Runtime'da object/array/scalar tagged-union.        |
-| `array<T>`     | `[1, 2, 3]`                               | `T` ∈ `int / float / str / bool / json`.            |
+| `array<T>`     | `[1, 2, 3]`                               | `T` ∈ `int / float / str / bool / json` (+ `u8…u64 / f32`, aşağıda). |
 | `void`         | —                                         | Sadece dönüş tipi olabilir — `void` değer yok.      |
+| `u8 u16 u32 u64 f32` | `5u`, `255u8`, `1.5f`               | Sabit genişlikli — sonraki bölüm.                   |
 | `<TipAdı>`     | `Point p = { x: 1, y: 2 };`               | Kullanıcı `type` ile tanımlar.                      |
 
 `var` (ve aliası `let`, tipsiz) ve `null` da rezerve. `var` tipi
@@ -53,6 +54,112 @@ değeridir.
 `{expr}` değerlendirilip yerleştirilir. Her zaman `str` üretir (`t"{n}"`
 bile); literal süslü parantez `\{` / `\}` ile yazılır. Düz `+` de çalışır
 ve çevirir — `"n=" + 5`, `"n=5"` olur, `toString()` gerekmez.
+
+## Sabit genişlikli sayısal tipler
+
+3.48'den (K047) beri beş sabit genişlikli tip `int` (64-bit işaretli) ve
+`float`'ın (64-bit IEEE 754) **yanında** durur — o ikisi değişmedi.
+
+| Tip   | Genişlik | Aralık / duyarlık               | Aritmetik                                                         |
+| ----- | -------- | ------------------------------- | ----------------------------------------------------------------- |
+| `u8`  | 1 bayt   | `0 .. 255`                      | 2⁸ modunda sarar; `/` `%` işaretsiz; `>>` mantıksal; `<` işaretsiz |
+| `u16` | 2        | `0 .. 65535`                    | 2¹⁶ modunda sarar                                                 |
+| `u32` | 4        | `0 .. 4294967295`               | 2³² modunda sarar                                                 |
+| `u64` | 8        | `0 .. 18446744073709551615`     | 2⁶⁴ modunda sarar                                                 |
+| `f32` | 4        | IEEE 754 tek duyarlık (~7 hane) | gerçekten tek duyarlık (f64'e terfi edilip geri kırpılmaz)        |
+
+Adlar **bağlamsaldır**: `u32 x;`, `func f(f32 v): u32`, `u8[] px`,
+`type V { f32 x; u8 r; }` tiptir; ama `float f32 = 1.0;` geçerli bir değişken
+adı olarak kalır ve `u32(x)` bir dönüşüm çağrısıdır.
+
+### Sabitler
+
+| Yazım           | Tip   |
+| --------------- | ----- |
+| `5u`, `0xFFu`   | `u32` |
+| `255u8`, `7u16`, `5u32`, `18446744073709551615u64` | yazıldığı gibi |
+| `1.5f`, `2f`, `1e3f`, `0.5f32` | `f32` |
+
+`u` / `f` C ve GLSL'i izler — Tulpar shader alt kümesi (`.tprs`) yerini
+aldığı GLSL gibi `1u` / `0.5f` yazar; genişlik açık biçimler (`u8`, `u64`)
+tek harfin söyleyemediğini kapsar. Sonekli sabit tipine sığmalı (`256u8`
+derleme hatası; sessizce sarmaz).
+
+**Soneksiz** sabit sığıyorsa bağlamına uyar (Go/Rust sabit kuralı):
+`u32 x = 5;`, `u32 a` ile `a + 1`, `f32 g = 0.5;`, `u8[]`'e `push(px, 7)`.
+`u8 b = 300;` ve `u32 k = -1;` derleme hatasıdır.
+
+### Dönüşümler
+
+Örtük dönüşüm **yalnız** kayıpsız genişletmede:
+
+- `u8 → u16 → u32 → u64`
+- `u8 / u16 / u32 → int` (her değer i64'e sığar)
+- `f32 → float`
+
+Geri kalan her şey — daraltma, işaret değişimi, int ↔ ondalık — açık dönüşüm
+çağrısı ister: `u8(x)`, `u16(x)`, `u32(x)`, `u64(x)`, `f32(x)`, `i64(x)`
+(→ `int`), `f64(x)` (→ `float`). Davranış her girdi için tanımlı (tanımsız
+davranış yok; Rust'ın `as` kuralları):
+
+| Kaynak → hedef           | Kural                                                   | Örnek                         |
+| ------------------------ | ------------------------------------------------------- | ----------------------------- |
+| tamsayı → `uN`           | **sarar** (alt N bit)                                   | `u8(300) == 44`, `u32(-1) == 4294967295` |
+| float / `f32` → `uN`     | **doyurur**, sıfıra doğru kırpar, NaN → 0               | `u8(300.7) == 255`, `u8(-3.5) == 0` |
+| float / `f32` → `int`    | doyurur, sıfıra doğru, NaN → 0                          | `i64(f32(2.75)) == 2`         |
+| `u64` → `int`            | bit deseni aynen                                        | `i64(u64(-1)) == -1`          |
+| tamsayı → `f32` / float  | en yakın gösterilebilen değer                           | `f32(16777217) == 16777216`   |
+| `float` → `f32`          | en yakına yuvarlar (taşma ±inf)                         | `f32(0.1)` = 0.100000001490116… |
+| dizgi → bunlardan biri   | derleme hatası — `toInt` / `toFloat` ile ayrıştır       |                               |
+
+### Karışık işlem hatadır
+
+C'nin **sessiz terfisi yok**. İşlenenleri sabit genişlikli bir tip ile başka
+bir ailedeki bir tip olan ikili işleç, açık dönüşüm isteyen bir derleme
+hatasıdır:
+
+```tulpar
+u32 x = 1u;
+int y = 2;
+print(x + y);          // hata: 'u32 + int': karisik tipli islem ortuk terfi edilmez
+print(x + u32(y));     // 3
+```
+
+Aynı aile içinde dar işlenen genişler (`u8 + u32 → u32`); `f32 (işleç)
+float` `f32`'yi genişletip f64'te hesaplar. İşaretsiz değerin tekli eksisi
+hatadır (sarma isteniyorsa `0u - x` yazın); `~x` genişlik içinde bitleri
+çevirir. Kaydırma: sonuç sol işlenenin tipinde, sayım herhangi bir tamsayı
+olabilir, sayım ≥ genişlik `0` verir. İşaretsiz sıfıra bölme `int`'teki gibi
+yakalanabilir bir çalışma zamanı hatasıdır.
+
+### Struct, dizi, FFI
+
+- Struct alanları gerçek genişlikte, C yerleşimiyle saklanır:
+  `type Rgba { u8 r; u8 g; u8 b; u8 a; }` 4 bayttır. (3.48'den önce `f32`
+  alan *okunduğunda* `float` veriyordu; artık `f32` verir — `float v = p.x`
+  yine çalışır, `p.x != 0.1` ise sabit uyduğu için f32'de karşılaştırılır.)
+- `u32[] a`, `f32[] v`, `u8[] px` eleman genişliğinde ardışık tamponlardır
+  (`u8[]` eleman başına 1 bayt): sabitler, `push`, `pop`, `remove_at`, `len`,
+  `a[i]`, `a[i] += …`, `for (x in a)` (x eleman tipinde); `print`/`toJson`
+  düz sayılar yazar.
+- Yerel eklentiler (`tulpar-ext.json`): `u8`/`uint8_t`, `u16`/`uint16_t`,
+  `u32`/`uint32_t`, `u64`/`uint64_t` ve `f32` **birebir** eşlenir — C
+  `uint32_t` `0xFFFFFFFFu` döndürünce Tulpar `4294967295` görür (`-1` değil),
+  `f32` parametre gerçekten tek duyarlıklı geçer. Bildirimde `float` tarihsel
+  anlamını korur (Tulpar `float` = C `double`); C `float` için `f32` yazın.
+
+### Bilinen sınırlar
+
+- 2⁶³ ve üstündeki bir `u64` **dinamik** bir kaba (`json`, tipsiz dizi,
+  tipsiz parametre) kaçarsa orada bit deseniyle saklanır ve negatif `int`
+  görünür; tipli yollar (`print(x)`, `toString`, `"…" + x`, struct ve `u64[]`
+  metni) işaretsiz yazar.
+- `print(f32)` değerin tam double açılımını yazar (`print(0.1f)` →
+  `0.10000000149011612`) — `f32` struct alanı hep böyle yazıyordu.
+- Sabit genişlikli yerel ya da parametre henüz bir kapanış (closure)
+  tarafından yakalanamaz (derleme hatası, sessiz kopya değil).
+  `call("f", …)` çağrı noktası denetimini atlar ve açık dönüşüm kurallarıyla
+  çevirir.
 
 ## Değişkenler
 
