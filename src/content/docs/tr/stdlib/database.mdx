@@ -1,34 +1,70 @@
 ---
 title: Veritabanı (SQLite)
-description: Tulpar'da SQLite veritabanı kullanımı.
+description: Tulpar'da db_open, db_execute ve db_query ile SQLite — parametreli sorgular, hatalar ve eklenen kimlikler.
 ---
 
-## Veritabanı Bağlantısı
+SQLite çalışma zamanına gömülüdür — kurulacak sürücü yoktur. Her çağrı
+`db_open`'ın döndürdüğü tutamacı alır.
+
+| Fonksiyon | Ne yapar |
+|-----------|----------|
+| `db_open(yol)` | Bir veritabanını açar (yoksa oluşturur); tutamaç ya da hatada `0` döndürür. `":memory:"` bellekte bir veritabanı verir. |
+| `db_execute(db, sql, parametreler?)` | Satır döndürmeyen bir deyimi çalıştırır; başarıda `true`. |
+| `db_query(db, sql, parametreler?)` | Bir sorgu çalıştırır; satır nesnelerinden oluşan bir dizi döndürür. |
+| `db_last_insert_id(db)` | Son eklenen satırın kimliği. |
+| `db_error(db)` | Son hata mesajı. |
+| `db_close(db)` | Veritabanını kapatır. |
+
+## Örnek
 
 ```tulpar
-// Veritabanını aç (yoksa oluşturur)
-db_open("veriler.db");
-
-// Tablo oluştur
-db_query("CREATE TABLE IF NOT EXISTS kullanicilar (id INTEGER PRIMARY KEY, isim TEXT, yas INTEGER)");
-```
-
-## Veri Ekleme ve Sorgulama
-
-```tulpar
-// Veri ekle
-db_query("INSERT INTO kullanicilar (isim, yas) VALUES ('Ahmet', 30)");
-db_query("INSERT INTO kullanicilar (isim, yas) VALUES ('Ayşe', 25)");
-
-// Veri sorgula
-arrayJson sonuclar = db_query("SELECT * FROM kullanicilar");
-
-// Sonuçları işle
-for (int i = 0; i < length(sonuclar); i++) {
-    arrayJson satir = sonuclar[i];
-    print("ID:", satir["id"], "İsim:", satir["isim"], "Yaş:", satir["yas"]);
+int db = db_open("veriler.db");
+if (db == 0) {
+    print("veritabanı açılamadı");
+    exit(1);
 }
 
-// Bağlantıyı kapat
-db_close();
+db_execute(db, "CREATE TABLE IF NOT EXISTS kullanicilar (id INTEGER PRIMARY KEY, isim TEXT, yas INTEGER)");
+
+db_execute(db, "INSERT INTO kullanicilar (isim, yas) VALUES (?, ?)", ["Ahmet", 30]);
+db_execute(db, "INSERT INTO kullanicilar (isim, yas) VALUES (?, ?)", ["Ayşe", 25]);
+print("yeni id:", db_last_insert_id(db));
+
+json sonuclar = db_query(db, "SELECT * FROM kullanicilar WHERE yas > ?", [26]);
+for (satir in sonuclar) {
+    print(satir["id"], satir["isim"], satir["yas"]);
+}
+
+db_close(db);
 ```
+
+## Metin birleştirme değil, parametre
+
+Değerleri `parametreler` dizisiyle verin ve SQL'de `?` yazın. Değerler
+SQLite tarafından bağlanır ve SQL metninin parçası olmaz; kullanıcı
+girdisi SQL enjekte edemez:
+
+```tulpar
+int db = db_open(":memory:");
+db_execute(db, "CREATE TABLE kullanicilar (isim TEXT)");
+
+str isim = "Robert'); DROP TABLE kullanicilar;--";
+db_execute(db, "INSERT INTO kullanicilar (isim) VALUES (?)", [isim]);   // güvenli
+print(db_query(db, "SELECT isim FROM kullanicilar"));
+db_close(db);
+```
+
+## Hatalar
+
+`db_execute` `false` döndürür, nedenini `db_error` söyler:
+
+```tulpar
+int db = db_open(":memory:");
+if (!db_execute(db, "INSERT INTO olmayan VALUES (1)")) {
+    print("başarısız:", db_error(db));   // başarısız: no such table: olmayan
+}
+db_close(db);
+```
+
+Bunun üzerine modeller (create, find, where, update) için [ORM](/tr/ecosystem/orm/)
+sayfasına bakın.

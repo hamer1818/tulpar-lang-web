@@ -1,32 +1,69 @@
 ---
 title: Database (SQLite)
-description: Learn how to use SQLite databases in Tulpar.
+description: Use SQLite from Tulpar with db_open, db_execute and db_query — parameterised queries, errors and inserted ids.
 ---
 
-## Opening a Database
+SQLite is built into the runtime — no driver to install. Every call takes
+the handle returned by `db_open`.
+
+| Function | Does |
+|----------|------|
+| `db_open(path)` | Opens (or creates) a database; returns a handle, or `0` on failure. `":memory:"` gives an in-memory database. |
+| `db_execute(db, sql, params?)` | Runs a statement that returns no rows; `true` on success. |
+| `db_query(db, sql, params?)` | Runs a query; returns an array of row objects. |
+| `db_last_insert_id(db)` | Id of the last inserted row. |
+| `db_error(db)` | The last error message. |
+| `db_close(db)` | Closes the database. |
+
+## Example
 
 ```tulpar
-int db = db_open("my_database.db");
-```
+int db = db_open("app.db");
+if (db == 0) {
+    print("could not open the database");
+    exit(1);
+}
 
-## Executing Queries
+db_execute(db, "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT, age INTEGER)");
 
-You can execute SQL queries using `db_query`. This function returns an array of results for SELECT queries.
+db_execute(db, "INSERT INTO users (name, age) VALUES (?, ?)", ["Ada", 36]);
+print("new id:", db_last_insert_id(db));
 
-```tulpar
-// Create table
-db_query(db, "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT);");
+json rows = db_query(db, "SELECT * FROM users WHERE age > ?", [30]);
+for (row in rows) {
+    print(row["id"], row["name"], row["age"]);
+}
 
-// Insert data
-db_query(db, "INSERT INTO users (name) VALUES ('Tulpar');");
-
-// Select data
-array results = db_query(db, "SELECT * FROM users;");
-print(results);
-```
-
-## Closing the Database
-
-```tulpar
 db_close(db);
 ```
+
+## Parameters, not string building
+
+Pass values as the `params` array and write `?` in the SQL. The values
+are bound by SQLite and never become part of the SQL text, so user input
+cannot inject SQL:
+
+```tulpar
+int db = db_open(":memory:");
+db_execute(db, "CREATE TABLE users (name TEXT)");
+
+str name = "Robert'); DROP TABLE users;--";
+db_execute(db, "INSERT INTO users (name) VALUES (?)", [name]);   // safe
+print(db_query(db, "SELECT name FROM users"));
+db_close(db);
+```
+
+## Errors
+
+`db_execute` returns `false` and `db_error` says why:
+
+```tulpar
+int db = db_open(":memory:");
+if (!db_execute(db, "INSERT INTO missing VALUES (1)")) {
+    print("failed:", db_error(db));   // failed: no such table: missing
+}
+db_close(db);
+```
+
+For models (create, find, where, update) on top of this, see the
+[ORM](/ecosystem/orm/).

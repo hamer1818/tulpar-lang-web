@@ -1,0 +1,116 @@
+---
+title: Enums, Tuples & Generics
+description: Named integer constants with enum, multiple return values with tuples, and generic functions and structs with type parameters.
+---
+
+## Enums
+
+`enum` declares named **integer** constants. Members count up from `0`;
+an explicit value restarts the count from there.
+
+```tulpar
+enum Screen { MENU, GAME, PAUSED = 5, SETTINGS }   // 0, 1, 5, 6
+
+Screen s = Screen.GAME;                             // `Screen` means `int`
+print(s);                                           // 1
+
+func label(Screen s): str {
+    return match s {
+        Screen.MENU => "menu",
+        Screen.GAME => "game",
+        _           => "other"
+    };
+}
+print(label(Screen.GAME), label(Screen.SETTINGS));  // game other
+```
+
+`Screen.GAME` is folded into the integer constant at parse time, so an
+enum costs nothing at run time. Because an enum *is* an `int`, it mixes
+freely with arithmetic (`Screen.PAUSED + 1` is `6`). Declaration order
+does not matter, and enums declared in an imported module are visible to
+the importer.
+
+## Tuples — multiple return values
+
+A function can return several values. Write the return type as a
+parenthesised list and return a comma-separated list:
+
+```tulpar
+func divmod(int a, int b): (int, int) {
+    return a / b, a % b;
+}
+
+int q, r = divmod(17, 5);      // destructure into new variables
+print(q, r);                   // 3 2
+
+q, r = divmod(9, 4);           // or into existing ones
+print(q, r);                   // 2 1
+
+var t = divmod(7, 2);          // keep the tuple
+print(t._0, t._1);             // 3 1
+```
+
+Tuples are a synthesized unboxed struct under the hood, so returning two
+`float`s allocates nothing. Functions imported from another module can
+return tuples too.
+
+```tulpar
+func polar(float x, float y): (float, float) {
+    return sqrt(x * x + y * y), atan2(y, x);
+}
+
+float radius, angle = polar(3.0, 4.0);
+print(radius);                 // 5
+```
+
+## Generics
+
+Functions and structs take type parameters in angle brackets:
+
+```tulpar
+func first<T>(T[] xs): T { return xs[0]; }
+func pair<A, B>(A a, B b): json { return {"a": a, "b": b}; }
+
+struct Box<T> { T value; }
+
+Box<str> b;
+b.value = first(["a", "b"]);
+print(b.value);                // a
+print(first([4, 5]) + 1);      // 5
+print(pair(1, "x"));           // {"a": 1, "b": "x"}
+```
+
+The type checker binds `T` at **every call site** and reports conflicting
+uses before compilation:
+
+```tulpar
+func same<T>(T a, T b): bool { return a == b; }
+func first<T>(T[] xs): T { return xs[0]; }
+
+print(same(1, "two"));         // [typecheck] T inferred as both int and str
+str s = first([1, 2]);         // [typecheck] expected str, got int
+```
+
+A type argument can be given explicitly. For a generic with no arguments
+this is the only way `T` gets bound:
+
+```tulpar
+func first<T>(T[] xs): T { return xs[0]; }
+func empty<T>(): T[] { return []; }
+
+print(first<int>([9]));        // 9
+str[] names = empty<str>();
+push(names, "ada");
+print(names);                  // ["ada"]
+```
+
+`name<...>(` is read as a type argument only when `name` is a generic
+function; otherwise `<` is a comparison.
+
+### How generics are implemented
+
+Tulpar generics use **type erasure**: there is one compiled body per
+generic function, and inside it `T` is a dynamic (boxed) value. The
+checking happens at the call sites; the generated code does not get a
+specialised copy per type. `tulpar fmt` keeps the brackets as written
+(`first<T>`, `Box<int>`).

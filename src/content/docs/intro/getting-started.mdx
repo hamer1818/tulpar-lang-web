@@ -13,9 +13,7 @@ This page assumes you've already installed Tulpar — if not, head to
 You can play with Tulpar directly in this page. Edit the snippet below
 and hit **Run** — no installation required:
 
-<TulparPlayground
-	title="Your First Program"
-	code={String.raw`// Hello World with UTF-8 support
+export const example1 = String.raw`// Hello World with UTF-8 support
 str greeting = "Hello, World! 🌍";
 print(greeting);
 
@@ -26,7 +24,11 @@ func square(int n) {
 
 // Usage
 int result = square(5);
-print("5'in karesi:", result);`}
+print("5'in karesi:", result);`;
+
+<TulparPlayground
+	title="Your First Program"
+	code={example1}
 />
 
 ## Run a file locally
@@ -38,13 +40,10 @@ terminal — `tulpar` is on your `PATH` after installation:
 tulpar hello.tpr
 ```
 
-The default `tulpar <file>` invocation AOT-compiles via LLVM and runs
-the resulting native binary. For instant startup at the cost of a small
-runtime overhead, use the bytecode VM instead:
-
-```bash
-tulpar --vm hello.tpr
-```
+`tulpar <file>` type-checks the program, compiles it ahead of time via
+LLVM and runs the resulting native binary. Compiled programs are cached
+by content, so running an unchanged file again starts instantly. The
+program's exit status becomes `tulpar`'s exit status.
 
 To produce a standalone native executable you can ship without the
 Tulpar toolchain:
@@ -53,17 +52,10 @@ Tulpar toolchain:
 tulpar build hello.tpr        # → ./hello (or hello.exe on Windows)
 ```
 
-## Interactive REPL
-
-Tulpar also has a Read-Eval-Print Loop. Run the binary with no arguments
-to start it:
-
-```bash
-tulpar --repl
-```
-
-Type expressions or statements and see results immediately. Use
-`Ctrl+D` (Linux/macOS) or `Ctrl+Z` (Windows) to exit.
+Tulpar has no interpreter and no REPL — every program is compiled. To
+try a snippet quickly, use the playgrounds on these pages or keep a
+scratch `.tpr` file open in your editor with the
+[VS Code extension](/ecosystem/tooling/).
 
 ## Where to go next
 

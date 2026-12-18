@@ -1,0 +1,165 @@
+---
+title: Bellek (Arenalar)
+description: Tulpar belleği çöp toplayıcı olmadan nasıl yönetir — arenalar, kontrol noktaları, @frame, persist, kopya-ya-da-paylaşım kuralı ve mem_stats().
+---
+
+Tulpar'da **çöp toplayıcı yoktur**. Bellek üç basit mekanizmayla
+yönetilir ve çoğu program bunları hiç düşünmek zorunda kalmaz. Uzun
+yaşayan bir programın — sunucu, oyun döngüsü, toplu iş — belleğini sabit
+tutmak istediğinde bu sayfaya ihtiyacın olur.
+
+## Tek paragrafta model
+
+Geçici dizgiler iş parçacığı başına bir **arenaya** gider; bir **kontrol
+noktası** açıkken üretilen geçici diziler ve nesneler bir bölgede izlenir.
+Kontrol noktasını geri sarmak o andan beri üretilen her şeyi O(1)'de
+bırakır. Bir **global** değişkene ya da uzun yaşayan başka bir kaba yazılan
+değer önce kalıcı depolamaya **kopyalanır** (yazma bariyeri), böylece geri
+sarmadan sağ çıkar. Dizgi sabitleri ölümsüzdür. Wings sunucuları her
+isteğin etrafında senin yerine bir kontrol noktası açıp geri sarar.
+
+## Kontrol noktaları
+
+```tulpar
+json g = {};
+
+func doldur() {
+    int wm = arena_save();                 // kontrol noktası aç
+    g = {"ad": "kalici-" + toString(1)};   // global'e yazma: kopyalanır, kalır
+    arena_drop(wm);                        // bu çağrının geçicilerini bırak
+}
+
+doldur();
+print(g["ad"]);   // kalici-1
+```
+
+| Çağrı | Etkisi |
+|-------|--------|
+| `arena_save()` | Bir kontrol noktası açar ve tutamacını döndürür. |
+| `arena_drop(wm)` | `wm`'den beri üretilen her şeyi bırakır ve kontrol noktasını kapatır. |
+| `arena_restore(wm)` | Aynı bırakma, ama kontrol noktası açık kalır — "bir save, çok restore" döngüleri için. |
+| `persist(v)` | `v`'nin kalıcı bir kopyasını döndürür. |
+
+Kontrol noktası yoksa geçici değerler birikir. `mem_stats()` ile küçük
+bir dizgi kuran fonksiyonun 100 000 çağrısında ölçüldü: düz döngü arenayı
+yaklaşık 10 MB büyüttü, çağrı başına kontrol noktası açan aynı döngü
+birkaç yüz bayt.
+
+### `@frame` — kolay yol
+
+`func`'tan önce yazılan `@frame` bu işi senin yerine yapar: girişte bir
+kontrol noktası açar, dönüş değerini kalıcılaştırır ve her `return`'de
+**ve** her `throw`'da kontrol noktasını kapatır.
+
+```tulpar
+@frame func isle(int i): str {
+    str s = "oge-" + toString(i) + "-" + toString(i * 2);
+    return s;               // dönüş değeri drop'tan sağ çıkar
+}
+
+for (int i = 0; i < 100000; i++) { isle(i); }
+print(isle(7));             // oge-7-14
+```
+
+Elle yazılan `arena_save` / `arena_drop` çiftleri yerine `@frame`'i tercih et.
+
+### Kurallar
+
+- **Her kontrol noktasını kapat.** Kontrol noktaları en fazla **32**
+  derinliğe kadar iç içe geçer; 33. `arena_save()` sessizce sızdırmak
+  yerine yakalanabilir bir hata fırlatır. `throw` üzerinden atladığı
+  kontrol noktalarını kapatmaz; bu yüzden elle yazılan `arena_drop`
+  `try`'ın **dışında** olmalı — ya da `@frame` kullan.
+- **Kontrol noktası gittikten sonra geçici değeri okuma.** Bir kontrol
+  noktası içinde üretilmiş değeri `arena_drop` / `arena_restore`'dan
+  sonra okumak tanımsızdır. Onu `persist(v)` ile sakla, bir global'e yaz
+  ya da bir `@frame` fonksiyonundan döndür. Test ederken
+  `TULPAR_ARENA_ZEHIR=1` ile çalıştır: böyle okumalar gözle görülür biçimde
+  bozuk çıkar.
+- **Arena blokları yeniden kullanılır, işletim sistemine geri verilmez.**
+  Bir kerelik büyük bir tepe sürecin bellek kullanımını kalıcı olarak
+  yükseltir.
+
+```tulpar
+func adlari_listele(): str {
+    int w1 = arena_save();
+    json ogeler = [];
+    for (int i = 0; i < 2; i++) {
+        int w2 = arena_save();
+        push(ogeler, {"ad": "e-" + toString(i)});    // iç drop'tan sağ çıkar
+        arena_drop(w2);
+    }
+    str r = persist(toString(ogeler));               // sonucu sakla
+    arena_drop(w1);
+    return r;
+}
+print(adlari_listele());   // [{"ad": "e-0"}, {"ad": "e-1"}]
+```
+
+*Dış* bir kontrol noktasında kurulmuş bir kaba yazılan değer o kabın
+derinliğine kopyalanır, böylece iç drop'tan sağ çıkar. Aynı şekilde,
+kontrol noktası dışında bildirilip içinde atanan bir yerel
+(`acc = acc + x`) drop'tan sonra yeni değerini korur.
+
+## Kopya mı, paylaşım mı?
+
+**Tek kural: paylaşım varsayılandır; global değişkene atama kopyalar.**
+
+- **Değer tipleri** — `int`, `float`, `bool`, dizgiler (değişmez) ve
+  bütün alanları `int` / `float` / `bool` olan struct'lar — atamada,
+  parametrede ve dönüşte kopyalanır.
+- **Referans tipleri** — diziler, `json` ve dizgi ya da dizi alanlı
+  struct'lar — yerel atamada, parametrede, dönüş değerinde ve bir kaba
+  konduğunda (`push`, `a[i] = x`) **paylaşılır**.
+- **İstisna:** bir **global'e** atama (`g = x`, `g += x`) derin kopya
+  saklar. Thread ve async argümanları ile sonuçları da kopyadır. Üst
+  düzey bir bildirimin ilk değeri (`int[] h = g;`) atama *değildir* —
+  takma ad olur.
+
+```tulpar
+int[] g = [0];
+
+func ornek() {
+    int[] a = [1];
+    int[] b = a;      // paylaşılır
+    a[0] = 2;
+    print(b[0]);      // 2
+    g = a;            // global: derin kopya
+    a[0] = 3;
+    print(g[0]);      // 2
+}
+ornek();
+```
+
+`x`'i global bir kabın elemanı olarak sakladıktan sonra (`g[i] = x`) eski
+adıyla değiştirmek **tanımsızdır** — elemanı en son yaz ya da kabın
+içinden değiştir (`g[i][0] = ...`).
+
+## Belleği izlemek: `mem_stats()`
+
+`mem_stats()` çalışma zamanının sayaçlarını bir `json` nesnesi olarak
+döndürür:
+
+```tulpar
+json m = mem_stats();
+print(m["arena_used"], m["checkpoint_depth"]);
+```
+
+| Anahtar | Anlamı |
+|---------|--------|
+| `arena_used` / `arena_reserved` / `arena_blocks` | Geçerli iş parçacığının dizgi arenası |
+| `region_objects` | Açık kontrol noktalarının izlediği dizi/nesneler |
+| `checkpoint_depth` / `checkpoint_max` | Açık kontrol noktaları / sınır (32) |
+| `untracked_objects` | Herhangi bir kontrol noktasının dışında üretilmiş nesneler |
+| `persist_bytes` | Kalıcı depolamaya kopyalanan baytlar |
+| `heap_in_use` | Kullanımdaki heap baytları |
+| `promoted_promises` | Bir drop'ta kalıcıya terfi eden bekleyen promise'ler |
+
+## İş parçacıkları ve async
+
+Her iş parçacığının kendi arenası vardır; `thread_create`'e verilen
+argüman derin kopyalanır, sonuç da kopya olarak döner. Bir işçinin
+global'lere yazdığı değerler kopyalanır ve iş parçacığından uzun yaşar.
+Async coroutine'ler kendi arena bağlamlarında koşar; bir coroutine içinde
+açılan kontrol noktası bir sonraki `await`'ten önce kapanmalıdır. Bkz.
+[Eşzamanlılık](/tr/guide/concurrency/) ve [Async / Await](/tr/guide/async/).

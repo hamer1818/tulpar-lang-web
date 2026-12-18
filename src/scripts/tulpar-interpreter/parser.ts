@@ -15,6 +15,7 @@ import type {
 	ImportStmt,
 	ExprStmt,
 	Identifier,
+	StructDecl,
 	MatchExpr,
 	MatchArm,
 	MatchPattern,
@@ -96,13 +97,18 @@ class Parser {
 		if (t.type === 'KEYWORD' && t.value === 'import') {
 			this.advance();
 			const str = this.expect('STRING', undefined, 'string after import');
-			this.match('PUNCT', ';');
+			this.endStatement();
 			return { kind: 'Import', path: str.value, line: t.line, col: t.col } as ImportStmt;
 		}
 
 		// func name(params) { ... }
 		if (t.type === 'KEYWORD' && t.value === 'func') {
 			return this.parseFuncDecl();
+		}
+
+		// struct Name { type field; ... }  (`type` and `tip` are the same word)
+		if (t.type === 'KEYWORD' && (t.value === 'struct' || t.value === 'type')) {
+			return this.parseStructDecl();
 		}
 
 		// if / while / for / try / throw / return / break / continue
@@ -122,11 +128,11 @@ class Parser {
 					return this.parseReturn();
 				case 'break':
 					this.advance();
-					this.match('PUNCT', ';');
+					this.endStatement();
 					return { kind: 'Break', line: t.line, col: t.col };
 				case 'continue':
 					this.advance();
-					this.match('PUNCT', ';');
+					this.endStatement();
 					return { kind: 'Continue', line: t.line, col: t.col };
 			}
 		}
@@ -136,8 +142,8 @@ class Parser {
 			return this.parseBlock();
 		}
 
-		// Typed var decl: TYPE IDENT (= expr)? ;
-		if (t.type === 'TYPE') {
+		// Typed var decl: TYPE IDENT (= expr)? ;  also a struct type: Name x;
+		if (t.type === 'TYPE' || (t.type === 'IDENT' && this.startsStructDecl())) {
 			return this.parseVarDecl();
 		}
 
@@ -147,29 +153,69 @@ class Parser {
 
 	private parseFuncDecl(): FuncDecl {
 		const start = this.advance(); // 'func'
-		const name = this.expect('IDENT', undefined, 'function name').value;
+		let name = this.expect('IDENT', undefined, 'function name').value;
+		// func Type.name(...): a method of the struct Type
+		let receiver: string | undefined;
+		if (this.match('PUNCT', '.')) {
+			receiver = name;
+			name = this.expect('IDENT', undefined, 'method name').value;
+		}
 		this.expect('PUNCT', '(');
 		const params: { name: string; declType: string | null }[] = [];
 		if (!this.check('PUNCT', ')')) {
 			do {
 				let declType: string | null = null;
-				if (this.peek().type === 'TYPE') {
-					declType = this.advance().value;
+				if (this.peek().type === 'TYPE' || (this.peek().type === 'IDENT' && this.startsStructDecl())) {
+					declType = this.parseType();
 				}
 				const paramName = this.expect('IDENT', undefined, 'parameter name').value;
 				params.push({ name: paramName, declType });
 			} while (this.match('PUNCT', ','));
 		}
 		this.expect('PUNCT', ')');
+		// An optional return type, `): int`, is only documentation here.
+		if (this.match('PUNCT', ':')) this.parseType();
 		const body = this.parseBlock();
 		return {
 			kind: 'FuncDecl',
 			name,
+			receiver,
 			params,
 			body,
 			line: start.line,
 			col: start.col,
 		};
+	}
+
+	/** `Name x` or `Name[] x`: a declaration whose type is a struct. */
+	private startsStructDecl(): boolean {
+		const next = this.peek(1);
+		if (next.type === 'IDENT') return true;
+		return (
+			next.type === 'PUNCT' && next.value === '[' &&
+			this.peek(2).type === 'PUNCT' && this.peek(2).value === ']' &&
+			this.peek(3).type === 'IDENT'
+		);
+	}
+
+	private parseStructDecl(): StructDecl {
+		const start = this.advance(); // 'struct' / 'type'
+		const name = this.expect('IDENT', undefined, 'struct name').value;
+		if (this.check('OP', '<')) {
+			const t = this.peek();
+			throw new ParserError('Generic structs are not supported in the browser playground', t.line, t.col);
+		}
+		this.expect('PUNCT', '{');
+		const fields: { name: string; type: string }[] = [];
+		while (!this.check('PUNCT', '}') && !this.check('EOF')) {
+			const type = this.parseType();
+			const field = this.expect('IDENT', undefined, 'field name').value;
+			this.expect('PUNCT', ';');
+			fields.push({ name: field, type });
+		}
+		this.expect('PUNCT', '}');
+		this.match('PUNCT', ';');
+		return { kind: 'StructDecl', name, fields, line: start.line, col: start.col };
 	}
 
 	private parseBlock(): Block {
@@ -330,7 +376,7 @@ class Parser {
 	private parseThrow(): ThrowStmt {
 		const start = this.advance(); // 'throw'
 		const value = this.parseExpression();
-		this.match('PUNCT', ';');
+		this.endStatement();
 		return { kind: 'Throw', value, line: start.line, col: start.col };
 	}
 
@@ -340,23 +386,42 @@ class Parser {
 		if (!this.check('PUNCT', ';') && !this.check('PUNCT', '}')) {
 			value = this.parseExpression();
 		}
-		this.match('PUNCT', ';');
+		this.endStatement();
 		return { kind: 'Return', value, line: start.line, col: start.col };
 	}
 
+	/**
+	 * A type name, with `[]` for an array of it: `int[]` is the compiler's
+	 * spelling of `arrayInt` (and `tamsayı[]` arrives here as `int[]`).
+	 */
+	private parseType(): string {
+		// A built-in type, or the name of a struct.
+		const isStruct = this.check('IDENT');
+		const name = (isStruct ? this.advance() : this.expect('TYPE')).value;
+		if (!(this.check('PUNCT', '[') && this.tokens[this.pos + 1]?.type === 'PUNCT' && this.tokens[this.pos + 1]?.value === ']')) {
+			return name;
+		}
+		this.advance();
+		this.advance();
+		if (isStruct) return `${name}[]`; // an array of structs
+		const arrays: Record<string, string> = { int: 'arrayInt', float: 'arrayFloat', str: 'arrayStr', bool: 'arrayBool', json: 'arrayJson' };
+		return arrays[name] ?? 'array';
+	}
+
 	private parseVarDecl(insideFor = false): VarDecl {
-		const typeTok = this.expect('TYPE');
+		const typeTok = this.peek();
+		const declType = this.parseType();
 		const name = this.expect('IDENT', undefined, 'variable name').value;
 		let init: Node | null = null;
 		if (this.match('OP', '=')) {
 			init = this.parseExpression();
 		}
 		if (!insideFor) {
-			this.match('PUNCT', ';');
+			this.endStatement();
 		}
 		return {
 			kind: 'VarDecl',
-			declType: typeTok.value,
+			declType,
 			name,
 			init,
 			line: typeTok.line,
@@ -367,8 +432,22 @@ class Parser {
 	private parseExprStmt(): ExprStmt {
 		const start = this.peek();
 		const expr = this.parseExpression();
-		this.match('PUNCT', ';');
+		// A `match` block used as a statement ends at its `}`, like `if`.
+		if (expr.kind === 'Match') this.match('PUNCT', ';');
+		else this.endStatement();
 		return { kind: 'ExprStmt', expr, line: start.line, col: start.col };
+	}
+
+	/**
+	 * Simple statements end with `;`, as in the compiler, which rejects a
+	 * missing one even before `}`; a playground that let it through would
+	 * teach code that does not build.
+	 */
+	private endStatement() {
+		if (this.match('PUNCT', ';')) return;
+		// Point at the line the `;` is missing from, not at the next token.
+		const last = this.tokens[Math.max(0, this.pos - 1)];
+		throw new ParserError(`Expected ';' at the end of the statement, got ${this.peek().type} '${this.peek().value}'`, last.line, last.col);
 	}
 
 	// === Expressions ===
@@ -631,7 +710,9 @@ class Parser {
 				};
 			} else if (t.type === 'PUNCT' && t.value === '.') {
 				this.advance();
-				const name = this.expect('IDENT', undefined, 'member name').value;
+				// A keyword can be a member name too: `msg.type`.
+				const nameTok = this.peek();
+				const name = (nameTok.type === 'KEYWORD' || nameTok.type === 'TYPE' ? this.advance() : this.expect('IDENT', undefined, 'member name')).value;
 				expr = {
 					kind: 'Member',
 					target: expr,
@@ -739,7 +820,7 @@ class Parser {
 				let key: string;
 				if (keyTok.type === 'STRING') {
 					key = this.advance().value;
-				} else if (keyTok.type === 'IDENT') {
+				} else if (keyTok.type === 'IDENT' || keyTok.type === 'KEYWORD' || keyTok.type === 'TYPE') {
 					key = this.advance().value;
 				} else {
 					throw new ParserError(

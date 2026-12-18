@@ -1,111 +1,86 @@
 ---
 title: AOT-compiled, LLVM-backed programming language
-description: As easy as Python, as fast as C. A statically-typed, AOT-compiled language with an LLVM 18 backend and a batteries-included HTTP / JSON / SQLite / OpenAPI stack — no framework required.
+description: As easy as Python, as fast as C. A statically-typed, AOT-compiled language with an LLVM backend and a batteries-included HTTP / JSON / SQLite / OpenAPI stack — no framework required.
 template: splash
 ---
 
 import TulparPlayground from '../../components/TulparPlayground.astro';
-import CodeTabs from '../../components/CodeTabs.astro';
 import CompilePipeline from '../../components/CompilePipeline.astro';
 import CompareTable from '../../components/CompareTable.astro';
-import Bilingual from '../../components/Bilingual.astro';
+import KeywordSwitch from '../../components/KeywordSwitch.astro';
 import Icon from '../../components/Icon.astro';
 import LandingMotion from '../../components/LandingMotion.astro';
+
+export const heroEn = `import "wings";
+
+func greet(req) {
+    var name = req.json["name"];
+    if (name == "") {
+        return bad_request("Name required");
+    }
+    return ok("Hello, " + name + "!");
+}
+
+post("/greet", "greet");
+serve(8080);`;
+
+export const heroTr = `içe_aktar "wings";
+
+fonk selamla(req) {
+    değişken isim = req.json["name"];
+    eğer (isim == "") {
+        döndür bad_request("İsim gerekli");
+    }
+    döndür ok("Merhaba, " + isim + "!");
+}
+
+post("/selamla", "selamla");
+serve(8080);`;
+
+export const playgroundCode = `// Classic recursion, one-line branches with  cond ? a : b
+func fib(int n) {
+    return n < 2 ? n : fib(n - 1) + fib(n - 2);
+}
+
+for (int i = 0; i < 12; i++) {
+    print("fib(" + toString(i) + ") = " + toString(fib(i)));
+}`;
 
 <div class="tlp-landing">
 
 <LandingMotion />
 
 <section class="tlp-hero">
-	<div class="tlp-hero__bg" aria-hidden="true"><canvas class="tlp-hero__canvas"></canvas></div>
+	<span class="tlp-hero__runes" aria-hidden="true" dir="rtl">𐱃𐰆𐰞𐰯𐰺</span>
 	<div class="tlp-hero__content">
-		<span class="tlp-hero__badge"><span class="tlp-hero__pulse"></span>AOT-compiled, LLVM-backed programming language</span>
-		<h1 class="tlp-hero__title">Build anything<span>without the boilerplate</span></h1>
-		<p class="tlp-hero__lead">
-			As easy as Python, as fast as C. A statically-typed, AOT-compiled
-			language with HTTP, JSON, SQLite, an ORM, OpenAPI, and C FFI built right
-			into the runtime — no <code>npm install</code>, no pip, no dependencies.
-		</p>
-		<div class="tlp-hero__actions">
-			<a class="tlp-btn tlp-btn--primary" href="/intro/getting-started/">Get started <Icon name="arrow-right" size={18} /></a>
-			<a class="tlp-btn tlp-btn--ghost" href="#playground"><Icon name="play" size={16} /> Open playground</a>
-			<a class="tlp-btn tlp-btn--minimal" href="https://github.com/hamer1818/TulparLang"><Icon name="github" size={18} /> GitHub</a>
+		<h1 class="tlp-hero__title">Code in Turkish or English. Ship one native binary.</h1>
+		<p class="tlp-hero__lead">Tulpar is a statically typed language, compiled ahead of time with LLVM. An HTTP server, JSON, SQLite, an ORM and OpenAPI come with the runtime, so a web API is one file and installs no packages.</p>
+		<div class="tlp-install">
+			<span class="tlp-prompt" aria-hidden="true">$</span>
+			<code data-copy-text>{"curl -fsSL https://tulparlang.dev/install.sh | bash"}</code>
+			<button type="button" class="tlp-install__copy" data-copy data-label-done="Copied" aria-label="Copy install command"><Icon name="copy" size={15} /><span>Copy</span></button>
 		</div>
-		<div class="tlp-hero__stats">
-			<div class="tlp-hero__stat"><b>~36k</b><span>req/s · Tulpar pool</span></div>
-			<div class="tlp-hero__stat"><b>C-class</b><span>integer kernels · AOT</span></div>
-			<div class="tlp-hero__stat"><b>0</b><span>external dependencies</span></div>
+		<p class="tlp-install__note">Linux and macOS. <a href="/intro/installation/">Windows and other ways to install</a></p>
+		<div class="tlp-hero__actions">
+			<a class="tlp-btn tlp-btn--primary" href="/intro/getting-started/">Get started</a>
+			<a class="tlp-btn tlp-btn--ghost" href="#playground"><Icon name="play" size={16} /> Try it in the browser</a>
+			<a class="tlp-btn tlp-btn--minimal" href="https://github.com/hamer1818/TulparLang"><Icon name="github" size={18} /> GitHub</a>
 		</div>
 	</div>
 
-	<CodeTabs
-		liveText="running"
-		tabs={[
-			{
-				icon: "globe",
-				label: "Web API",
-				file: "api.tpr",
-				code: `import "wings";
-import "orm";
-
-orm_open("app.db");
-define_model("users", {
-    "name": "TEXT", "age": "INTEGER"
-});
-
-func list_users(req) {
-    return ok(orm_all("users"));
-}
-
-get("/users", "list_users");
-serve(8080);  // + Swagger UI, /openapi.json`
-			},
-			{
-				icon: "terminal",
-				label: "CLI Tool",
-				file: "counter.tpr",
-				code: `// Count lines in all .tpr files
-var total = 0;
-var files = list_dir(".");
-
-for (str f in files) {
-    if (endsWith(f, ".tpr")) {
-        str content = read_file(f);
-        var lines = split(content, "\\n");
-        int n = length(lines);
-        print(f + ": " + toString(n));
-        total = total + n;
-    }
-}
-
-print("Total: " + toString(total));`
-			},
-			{
-				icon: "chart-column",
-				label: "Data",
-				file: "stats.tpr",
-				code: `// Compute stats from a dataset
-func mean(array data) {
-    float sum = 0.0;
-    for (var x in data) {
-        sum = sum + toFloat(x);
-    }
-    return sum / toFloat(length(data));
-}
-
-var scores = [85, 92, 78, 96, 88, 73, 91];
-float avg = mean(scores);
-print("Average: " + toString(avg));
-print("Max:     " + toString(max(scores)));
-print("Min:     " + toString(min(scores)));`
-			}
-		]}
+	<KeywordSwitch
+		shown="en"
+		switchLabel="Keyword language"
+		caption="Every keyword has a Turkish twin. Both spellings compile to the same binary."
+		en={{ file: "greet.tpr", code: heroEn }}
+		tr={{ file: "selamla.tpr", code: heroTr }}
 	/>
 </section>
 
+<div class="tlp-kilim" aria-hidden="true"></div>
+
 <section class="tlp-section">
 	<div class="tlp-section__head">
-		<span class="tlp-eyebrow">Under the hood</span>
 		<h2>One command, one native binary</h2>
 		<p><code>tulpar build</code> runs the whole pipeline ahead of time. What you ship is a standalone native executable — no VM, no interpreter.</p>
 	</div>
@@ -115,7 +90,7 @@ print("Min:     " + toString(min(scores)));`
 		stages={[
 			{ label: "api.tpr", title: "Source", desc: "English or Turkish keywords — same compiler." },
 			{ label: "lexer → parser", title: "Parse", desc: "Source becomes an AST. Syntax errors stop here, in your locale." },
-			{ label: "LLVM 18 IR", title: "Codegen", desc: "The AST is lowered to LLVM IR." },
+			{ label: "LLVM IR", title: "Codegen", desc: "The AST is lowered to LLVM IR." },
 			{ label: "clang + runtime", title: "Link", desc: "Linked with the Tulpar runtime: HTTP, JSON, SQLite and more." },
 			{ label: "./api", title: "Native binary", desc: "A standalone executable. No VM, no interpreter." }
 		]}
@@ -124,7 +99,6 @@ print("Min:     " + toString(min(scores)));`
 
 <section class="tlp-section">
 	<div class="tlp-section__head">
-		<span class="tlp-eyebrow">Benchmarks</span>
 		<h2>Fast where it counts</h2>
 		<p>Throughput on <code>GET /</code> → JSON <code>{"{"}"hello":"world"{"}"}</code>, keep-alive, native load tester, one 14-vCPU box. Each runtime in its recommended single-process config.</p>
 	</div>
@@ -150,15 +124,12 @@ print("Min:     " + toString(min(scores)));`
 			<div class="tlp-bench__track"><div class="tlp-bench__fill" style="--val:10%"></div></div>
 			<div class="tlp-bench__val">~3.5k req/s</div>
 		</div>
-		<p class="tlp-bench__note">
-			And latency stays low: <strong>p50 0.32 ms</strong> (Tulpar) vs 3.3 ms (FastAPI). On CPU, Tulpar beats C on <strong>fib (2.7× vs <code>gcc -O3 -march=native -flto</code>)</strong> and ties it on sieve and intloop; C takes arrayiter and strcat at equal flags and tooling. <a href="/ecosystem/benchmarks/">Full table, flag matrix and withdrawn claims</a>
-		</p>
+		<p class="tlp-bench__note">And latency stays low: <strong>p50 0.32 ms</strong> (Tulpar) vs 3.3 ms (FastAPI). On CPU, Tulpar beats C on <strong>fib (2.7× vs <code>gcc -O3 -march=native -flto</code>)</strong> and ties it on sieve and intloop; C takes arrayiter and strcat at equal flags and tooling. <a href="/ecosystem/benchmarks/">Full table, flag matrix and withdrawn claims</a></p>
 	</div>
 </section>
 
 <section class="tlp-section">
 	<div class="tlp-section__head">
-		<span class="tlp-eyebrow">Why Tulpar?</span>
 		<h2>All-in-one vs. assembly required</h2>
 		<p>What takes four packages elsewhere ships in a single binary with Tulpar.</p>
 	</div>
@@ -179,7 +150,6 @@ print("Min:     " + toString(min(scores)));`
 
 <section class="tlp-section">
 	<div class="tlp-section__head">
-		<span class="tlp-eyebrow">Features</span>
 		<h2>Everything you need is already in the box</h2>
 	</div>
 
@@ -202,7 +172,7 @@ print("Min:     " + toString(min(scores)));`
 		<div class="tlp-bento__item">
 			<div class="tlp-bento__icon"><Icon name="zap" /></div>
 			<h3>C-class performance</h3>
-			<p>AOT-compiled via LLVM 18 to a standalone native binary. No VM overhead in production.</p>
+			<p>AOT-compiled via LLVM to a standalone native binary. No VM overhead in production.</p>
 		</div>
 		<div class="tlp-bento__item">
 			<div class="tlp-bento__icon"><Icon name="database" /></div>
@@ -237,75 +207,23 @@ print("Min:     " + toString(min(scores)));`
 	</div>
 </section>
 
-<section class="tlp-section">
-	<div class="tlp-section__head">
-		<span class="tlp-eyebrow">Write code in your language</span>
-		<h2>English and Turkish — same compiler, same binary</h2>
-		<p>Every keyword has a Turkish equivalent. Mix freely, or write entirely in one language. Compiler diagnostics follow your locale. Hover a keyword to see its twin.</p>
-	</div>
-
-	<Bilingual
-		panes={[
-			{
-				lang: "EN",
-				file: "greet.tpr",
-				badge: "English syntax",
-				code: `import "wings";
-
-func greet(req) {
-    var name = req.json["name"];
-    if (name == "") { return bad_request("Name required"); }
-    return ok("Hello, " + name + "!");
-}
-
-post("/greet", "greet");
-serve(8080);`
-			},
-			{
-				lang: "TR",
-				file: "selamla.tpr",
-				badge: "Türkçe sözdizimi",
-				code: `içe_aktar "wings";
-
-fonk selamla(req) {
-    değişken isim = req.json["name"];
-    eğer (isim == "") { döndür bad_request("İsim gerekli"); }
-    döndür ok("Merhaba, " + isim + "!");
-}
-
-post("/selamla", "selamla");
-serve(8080);`
-			}
-		]}
-	/>
-</section>
-
 <section id="playground" class="tlp-section">
 	<div class="tlp-section__head">
-		<span class="tlp-eyebrow">Live playground</span>
 		<h2>Try it right here in your browser</h2>
-		<p>No install, no setup. Edit the code and hit <strong>Run</strong> — it executes in the page.</p>
+		<p>No install, no setup. Edit the code and hit <strong>Run</strong> — it executes in the page. To learn step by step, play <a href="/play/">Yazıt Yolu</a>.</p>
 	</div>
 
 	<div class="tlp-try">
 	<TulparPlayground
 		title="hello.tpr — recursion + the ternary operator"
 		rows={9}
-		code={`// Classic recursion, one-line branches with  cond ? a : b
-func fib(int n) {
-    return n < 2 ? n : fib(n - 1) + fib(n - 2);
-}
-
-for (int i = 0; i < 12; i++) {
-    print("fib(" + toString(i) + ") = " + toString(fib(i)));
-}`}
+		code={playgroundCode}
 	/>
 	</div>
 </section>
 
 <section class="tlp-section">
 	<div class="tlp-section__head">
-		<span class="tlp-eyebrow">From zero to a REST API</span>
 		<h2>A persistent CRUD service in one file</h2>
 		<p>Model, routes and server in a single <code>.tpr</code> — boots with <code>/healthz</code>, <code>/metrics</code>, <code>/openapi.json</code> and a Swagger UI for free.</p>
 	</div>
@@ -356,7 +274,6 @@ serve(8080);
 </section>
 
 <div class="tlp-cta not-content" data-cta>
-	<div class="tlp-cta__aurora" aria-hidden="true"><span></span><span></span></div>
 	<h2>Ready in one command</h2>
 	<p>Install the toolchain, then compile and run your first program. macOS, Linux, and Windows.</p>
 

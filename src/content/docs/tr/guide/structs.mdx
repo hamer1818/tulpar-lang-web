@@ -1,53 +1,173 @@
 ---
-title: Yapılar (Structs)
-description: Tulpar'da özel veri yapıları (structs) tanımlamayı ve kullanmayı öğrenin.
+title: Yapılar ve Yöntemler
+description: struct ile kendi kayıt tiplerini tanımla, onlara yöntem ekle, tipli dizilerde sakla ve bir struct'ın ne zaman kopyalanıp ne zaman paylaşıldığını öğren.
 ---
 
-## Tanımlama
+## Struct tanımlama
 
-Yapılar `type` anahtar kelimesi kullanılarak tanımlanır:
+Struct adlandırılmış bir kayıttır. `struct` ile `type` (Türkçesi `tip`)
+aynı anahtar kelimedir.
 
 ```tulpar
-// Yapı tanımı
-type Nokta {
-    x,
-    y
-}
+struct Vec2 { float x; float y; }
 
 type Kisi {
-    isim,
-    yas
+    str ad;
+    int yas;
 }
 ```
 
-## Örnek Oluşturma
+Alanlar için varsayılan değer sözdizimi yoktur. Bütün alanları `int` /
+`float` / `bool` olan bir struct'ta hiç atanmamış alan `0`, `0.0` ya da
+`false` okunur. `str` ya da dizi alanı olan bir struct'ta atanmamış alan
+hiç yoktur (`""` değil `0` okunur) — bu alanlara açıkça ilk değer ver.
+
+## Örnek oluşturma ve kullanma
+
+Alan adlarını yazan bir literal ile ilk değer ver ya da değişkeni
+tanımlayıp alanları tek tek ata. Alanlar `.` ile okunur ve yazılır.
 
 ```tulpar
-// Yapı örneği oluşturma
-Nokta p = new Nokta;
-p.x = 10;
-p.y = 20;
+struct Kisi { str ad; int yas; }
 
-Kisi k = new Kisi;
-k.isim = "Ahmet";
-k.yas = 30;
+Kisi k = { ad: "Ada", yas: 36 };
+k.yas += 1;
+print(k.ad, k.yas);        // Ada 37
+print(k);                  // Kisi { ad: "Ada", yas: 37 }
+
+struct Vec2 { float x; float y; }
+Vec2 orijin;
+print(orijin);             // Vec2 { x: 0, y: 0 }
 ```
 
-## Alanlara Erişim
-
-Yapı alanlarına nokta notasyonu ile erişebilirsiniz:
+Kurucu çağrısı (`Kisi("Ada", 36)`) ve adlandırılmış argüman sözdizimi
+yoktur; ihtiyaç duyarsan küçük bir fonksiyon yaz:
 
 ```tulpar
-print("Nokta:", p.x, p.y);
-print("Kişi:", k.isim, k.yas);
+struct Kisi { str ad; int yas; }
+
+func yeni_kisi(str ad, int yas): Kisi {
+    Kisi k = { ad: ad, yas: yas };
+    return k;
+}
+
+Kisi k = yeni_kisi("Linus", 30);
+print(k.ad);
 ```
 
-## JSON Dönüşümü
+## Yöntemler
 
-Yapılar otomatik olarak JSON'a dönüştürülebilir:
+`func Tip.ad(...)` bir yöntem tanımlar; içinde alıcı örtük `self`'tir.
+Nokta ile çağrılır.
 
 ```tulpar
-// Yapıyı JSON'a dönüştür
-str json = toJson(k);
-print(json); // {"isim": "Ahmet", "yas": 30}
+struct Vec2 { float x; float y; }
+
+func Vec2.uzunluk2(): float { return self.x * self.x + self.y * self.y; }
+func Vec2.olcekle(float k): Vec2 {
+    Vec2 r = { x: self.x * k, y: self.y * k };
+    return r;
+}
+
+Vec2 a = { x: 3.0, y: 4.0 };
+print(a.uzunluk2());       // 25
+print(a.olcekle(2.0));     // Vec2 { x: 6, y: 8 }
 ```
+
+İlk parametresi struct olan bir **serbest fonksiyon** da aynı biçimde
+çağrılabilir — `alan(r)` ile `r.alan()` aynı çağrıdır:
+
+```tulpar
+struct Kisi { str ad; int yas; }
+
+func selamla(Kisi k): str { return "Merhaba, " + k.ad; }
+
+Kisi k = { ad: "Ada", yas: 36 };
+print(k.selamla());        // Merhaba, Ada
+print(selamla(k));         // Merhaba, Ada
+```
+
+:::caution[Bilinen sorun]
+v3.49'da `func Tip.ad()` yöntemi yalnız bütün alanları `int` / `float` /
+`bool` olan struct'larda çalışır. `str` ya da dizi alanlı bir struct'ta
+çağrı çalışma anında düşer (*neither a function nor a field holding a
+closure*). O struct'lar için yukarıdaki serbest fonksiyon biçimini kullan —
+her struct'ta çalışır.
+:::
+
+## Değer mi, referans mı?
+
+Bir struct'ın kopyalanıp kopyalanmadığı alanlarına bağlıdır:
+
+- **Bütün alanlar `int` / `float` / `bool`** — struct bir *değerdir*,
+  kutusuz saklanır. Atama, parametre ve dönüş onu kopyalar.
+- **Herhangi bir `str` ya da dizi alanı** — struct bir *referanstır*.
+  Atama, parametre ve dönüş aynı nesneyi paylaşır; bir addan yapılan
+  değişiklik öbüründen görünür.
+
+```tulpar
+struct Vec2 { float x; float y; }
+struct Kisi { str ad; int yas; }
+
+Vec2 a = { x: 3.0, y: 4.0 };
+Vec2 b = a;
+b.x = 0.0;
+print(a.x);                // 3 — b bir kopya
+
+Kisi k = { ad: "Ada", yas: 36 };
+Kisi q = k;
+q.yas = 40;
+print(k.yas);              // 40 — q ile k aynı nesne
+```
+
+Bir **global** değişkene atama her zaman kopya saklar. Kuralın tamamı
+için bkz. [Bellek](/tr/guide/memory/).
+
+## Struct dizileri
+
+Bütün alanları `int` / `float` / `bool` olan bir struct, tipli `Ad[]`
+dizisinde saklanabilir: elemanlar bellekte yan yana durur ve
+`dizi[i].alan` anahtar araması olmayan doğrudan bir erişimdir.
+
+```tulpar
+struct Dusman { int id; int can; float x; }
+
+Dusman[] dusmanlar = [];
+Dusman d1 = { id: 1, can: 100, x: 0.5 };
+push(dusmanlar, d1);
+Dusman d2 = { id: 2, can: 50, x: 1.5 };
+push(dusmanlar, d2);
+
+dusmanlar[0].can -= 34;
+for (d in dusmanlar) { print(d.id, d.can); }
+
+Dusman son = pop(dusmanlar);
+print(son.id, len(dusmanlar));
+```
+
+`push`, `pop`, `remove_at`, `len`, indeksleme ve `for (x in dizi)` struct
+dizilerinde de çalışır. `str` ya da dizi alanlı struct'lar için tipsiz
+`array` kullan (`array ekip = [];`).
+
+## JSON dönüşümü
+
+`toJson` bir struct'ı JSON dizgisine çevirir; `fromJson` JSON'u bir
+`json` değerine ayrıştırır, struct'ı ondan yeniden kurarsın:
+
+```tulpar
+struct Kisi { str ad; int yas; }
+
+Kisi k = { ad: "Ada", yas: 36 };
+str yazi = toJson(k);
+print(yazi);               // {"ad":"Ada","yas":36}
+
+json j = fromJson(yazi);
+Kisi geri = { ad: j["ad"], yas: j["yas"] };
+print(geri.yas);           // 36
+```
+
+## C yerleşimi
+
+`struct`'tan önce yazılan `@repr(C)` C alan yerleşimi sözü verir; böylece
+struct bir [yerel eklenti](/tr/ecosystem/native-extensions/) üzerinden C
+koduna değer olarak geçirilebilir.

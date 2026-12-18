@@ -1,0 +1,163 @@
+---
+title: Memory (Arenas)
+description: How Tulpar manages memory without a garbage collector — arenas, checkpoints, @frame, persist, the copy-or-share rule and mem_stats().
+---
+
+Tulpar has **no garbage collector**. Memory is managed by three simple
+mechanisms, and most programs never have to think about them. You need
+this page when a long-running program — a server, a game loop, a batch
+job — should keep its memory flat.
+
+## The model in one paragraph
+
+Temporary strings go into a per-thread **arena**; temporary arrays and
+objects created while a **checkpoint** is open are tracked in a region.
+Rewinding the checkpoint releases everything created since, in O(1).
+A value written into a **global** variable or another long-lived container
+is **copied** to permanent storage first (a write barrier), so it survives
+the rewind. String literals are immortal. Wings servers open and rewind a
+checkpoint around every request for you.
+
+## Checkpoints
+
+```tulpar
+json g = {};
+
+func fill() {
+    int wm = arena_save();                 // open a checkpoint
+    g = {"name": "kept-" + toString(1)};   // global write: copied, survives
+    arena_drop(wm);                        // release this call's temporaries
+}
+
+fill();
+print(g["name"]);   // kept-1
+```
+
+| Call | Effect |
+|------|--------|
+| `arena_save()` | Opens a checkpoint and returns its handle. |
+| `arena_drop(wm)` | Releases everything created since `wm` and closes the checkpoint. |
+| `arena_restore(wm)` | Same release, but keeps the checkpoint open — for "one save, many restores" loops. |
+| `persist(v)` | Returns a permanent copy of `v`. |
+
+Without a checkpoint, temporaries simply accumulate. Measured with
+`mem_stats()` over 100 000 calls of a small string-building function:
+the plain loop grew the arena by about 10 MB, the same loop with a
+checkpoint per call by a few hundred bytes.
+
+### `@frame` — the easy way
+
+`@frame` before `func` does the bookkeeping for you: it opens a
+checkpoint on entry, makes the return value permanent, and drops the
+checkpoint on every `return` **and** on every `throw`.
+
+```tulpar
+@frame func handle(int i): str {
+    str s = "item-" + toString(i) + "-" + toString(i * 2);
+    return s;               // the return value survives the drop
+}
+
+for (int i = 0; i < 100000; i++) { handle(i); }
+print(handle(7));           // item-7-14
+```
+
+Prefer `@frame` over hand-written `arena_save` / `arena_drop` pairs.
+
+### Rules
+
+- **Close every checkpoint.** Checkpoints nest up to **32** deep; the 33rd
+  `arena_save()` throws a catchable error instead of leaking silently.
+  A `throw` does not close the checkpoints it jumps over, so a manual
+  `arena_drop` must sit **outside** the `try` — or use `@frame`.
+- **Don't read a temporary after its checkpoint is gone.** Reading a value
+  that was created inside a checkpoint after `arena_drop` /
+  `arena_restore` is undefined. Keep it with `persist(v)`, store it in a
+  global, or return it from an `@frame` function. Run with
+  `TULPAR_ARENA_ZEHIR=1` to make such reads visibly corrupt during
+  testing.
+- **Arena blocks are reused, not returned to the OS.** A one-time spike
+  raises the process's resident memory for good.
+
+```tulpar
+func list_names(): str {
+    int w1 = arena_save();
+    json items = [];
+    for (int i = 0; i < 2; i++) {
+        int w2 = arena_save();
+        push(items, {"name": "e-" + toString(i)});   // survives the inner drop
+        arena_drop(w2);
+    }
+    str r = persist(toString(items));                // keep the result
+    arena_drop(w1);
+    return r;
+}
+print(list_names());   // [{"name": "e-0"}, {"name": "e-1"}]
+```
+
+A value written into a container that was created at an *outer*
+checkpoint is copied to that container's depth, so it survives the inner
+drop. Likewise, a local declared outside a checkpoint and assigned inside
+it (`acc = acc + x`) keeps its new value after the drop.
+
+## Copy or share?
+
+**One rule: sharing is the default; assigning to a global variable
+copies.**
+
+- **Value types** — `int`, `float`, `bool`, strings (immutable) and structs
+  whose fields are all `int` / `float` / `bool` — are copied on
+  assignment, passing and return.
+- **Reference types** — arrays, `json` and structs with a string or array
+  field — are **shared** by local assignment, parameters, return values
+  and by putting them in a container (`push`, `a[i] = x`).
+- **Exception:** assigning to a **global** (`g = x`, `g += x`) stores a
+  deep copy. Thread and async arguments and results are copies too.
+  A top-level declaration's initial value (`int[] h = g;`) is *not* an
+  assignment — it aliases.
+
+```tulpar
+int[] g = [0];
+
+func demo() {
+    int[] a = [1];
+    int[] b = a;      // shared
+    a[0] = 2;
+    print(b[0]);      // 2
+    g = a;            // global: deep copy
+    a[0] = 3;
+    print(g[0]);      // 2
+}
+demo();
+```
+
+Changing `x` through its old name after storing it as an element of a
+global container (`g[i] = x`) is **undefined** — write the element last,
+or modify it through the container (`g[i][0] = ...`).
+
+## Watching memory: `mem_stats()`
+
+`mem_stats()` returns the runtime's counters as a `json` object:
+
+```tulpar
+json m = mem_stats();
+print(m["arena_used"], m["checkpoint_depth"]);
+```
+
+| Key | Meaning |
+|-----|---------|
+| `arena_used` / `arena_reserved` / `arena_blocks` | String arena of the current thread |
+| `region_objects` | Arrays/objects tracked by open checkpoints |
+| `checkpoint_depth` / `checkpoint_max` | Open checkpoints / the limit (32) |
+| `untracked_objects` | Objects created outside any checkpoint |
+| `persist_bytes` | Bytes copied to permanent storage |
+| `heap_in_use` | Heap bytes in use |
+| `promoted_promises` | Pending promises promoted at a drop |
+
+## Threads and async
+
+Each thread has its own arena; an argument passed to `thread_create` is
+deep-copied and the result comes back as a copy. Values a worker writes
+into globals are copied and outlive the thread. Async coroutines run in
+their own arena context; a checkpoint opened inside a coroutine must be
+closed before its next `await`. See [Concurrency](/guide/concurrency/)
+and [Async / Await](/guide/async/).

@@ -1,0 +1,101 @@
+---
+title: Email (smtp)
+description: Send email from Tulpar with the built-in smtp module — STARTTLS / TLS, authentication, UTF-8 subjects and bodies, and header-injection protection.
+---
+
+`import "smtp";` gives you an SMTP client for outgoing mail — a contact
+form, a password-reset message, an alert. It ships inside `tulpar`; no
+package to install.
+
+```tulpar
+import "smtp";
+
+json cfg = {
+    "host": "smtp.example.com",
+    "port": 587,
+    "user": "me@example.com",
+    "pass": env("SMTP_PASS")
+};
+
+json r = smtp_mail(cfg, {
+    "from": "Site <me@example.com>",
+    "to": "you@example.com",
+    "reply_to": "visitor@example.com",
+    "subject": "New message from the contact form",
+    "html": "<p>" + html_escape("Hello <there>") + "</p>"
+});
+
+if (!r["ok"]) { print("mail failed:", r["stage"], r["error"]); }
+```
+
+Keep the password out of the source: read it from the environment
+(`env("SMTP_PASS")`) or a file that is not committed.
+
+## `smtp_mail(cfg, message)`
+
+Builds the message and sends it in one call.
+
+**`cfg` — the server:**
+
+| Key | Meaning | Default |
+|-----|---------|---------|
+| `host` | SMTP server | — |
+| `port` | Port | `587` |
+| `user` / `pass` | Login; omit both for a server without authentication | — |
+| `security` | `"starttls"`, `"tls"` or `"none"` | `"tls"` on port 465, otherwise `"starttls"` |
+| `auth` | `"auto"`, `"plain"` or `"login"` | `"auto"` |
+| `helo` | Name sent in `EHLO` | `"localhost"` |
+| `timeout_ms` | Network timeout | `30000` |
+
+**`message`:**
+
+| Key | Meaning |
+|-----|---------|
+| `from` | Sender — `"me@example.com"` or `"Name <me@example.com>"` |
+| `to` | One address or an array of addresses |
+| `cc` | Optional, one address or an array |
+| `reply_to` | Optional `Reply-To` |
+| `subject` | Subject; non-ASCII text is encoded automatically |
+| `html` or `text` | The body — `html` wins if both are given |
+
+**Result:**
+
+```text
+{"ok": 1, "code": 250, "reply": "250 2.0.0 queued as 42"}
+{"ok": 0, "error": "...", "code": 0, "stage": "connect"}
+```
+
+On failure `code` is the last SMTP reply code (or `0`) and `stage` says
+where it stopped: `config` (invalid settings or addresses), `connect`,
+`greeting`, `ehlo`, `starttls`, `auth`, `mail`, `rcpt` or `data`.
+
+## Security
+
+The client is strict by default:
+
+- Port 465 uses TLS from the first byte; other ports use **STARTTLS** and
+  the connection is **dropped** if the server does not offer it — there
+  is no silent fallback to plain text.
+- Certificates are verified exactly as in the
+  [HTTP client](/ecosystem/http-client/): system roots, or
+  `TULPAR_CA_BUNDLE`. A self-signed or wrong-name certificate fails
+  before anything is sent.
+- The password is only sent over TLS or to `localhost`; `"security":
+  "none"` with a `user` and a remote host is an error.
+- Header injection is blocked: CR/LF in `subject`, `from`, `to` and
+  `reply_to` becomes a space, and an envelope address containing CR/LF,
+  `<` or `>` in the wrong place is rejected.
+- Subjects are encoded per RFC 2047 and bodies are sent as UTF-8 base64,
+  so Turkish and other non-ASCII text arrive intact.
+
+## Lower-level helpers
+
+| Function | Does |
+|----------|------|
+| `smtp_message(m)` | Builds the raw message (headers + base64 body, with `Date` and `Message-ID`) from the same `message` object. |
+| `smtp_send(cfg, from, to, raw)` | Sends a raw message; `to` is the envelope — one address or an array. |
+| `smtp_address(name, email)` | `"Name" <email>`, encoding the name when needed. |
+| `smtp_encode_header(s)` | RFC 2047 encoding for a header value. |
+| `smtp_header_clean(s)` | Replaces CR/LF with spaces. |
+
+`smtp_mail(cfg, m)` is `smtp_send(cfg, m["from"], to + cc, smtp_message(m))`.

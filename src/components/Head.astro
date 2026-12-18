@@ -78,8 +78,14 @@ const jsonLdBlocks = [organizationSchema, softwareSchema, pageSchema, breadcrumb
 	their start state without flashing the finished page. Without `.tlp-anim`
 	(no JS, reduced motion, or the motion bundle never booted) every element
 	renders in its final state.
+
+	It also decides whether the rune intro plays (src/scripts/runes/intro.ts):
+	on the home page every time, elsewhere on the first page of a visit.
+	`.tlp-runes-pending` keeps the page invisible until the runes are in
+	place, so the visitor never sees the plain text flash first; if the intro
+	script has not taken over within 2.5 s, the page is shown as it is.
 */}
-<script is:inline>
+<script is:inline define:vars={{ runesEveryTime: isHome }}>
 	(function () {
 		if (!window.matchMedia || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 		var root = document.documentElement;
@@ -87,6 +93,21 @@ const jsonLdBlocks = [organizationSchema, softwareSchema, pageSchema, breadcrumb
 		setTimeout(function () {
 			if (!window.__tlpMotion) root.classList.remove('tlp-anim');
 		}, 3000);
+
+		var runes = runesEveryTime;
+		try {
+			if (!sessionStorage.getItem('tlp-runes-seen')) runes = true;
+			sessionStorage.setItem('tlp-runes-seen', '1');
+		} catch (e) {}
+		if (!runes) return;
+		root.classList.add('tlp-runes-pending');
+		setTimeout(function () {
+			if (!window.__tlpRunes) root.classList.remove('tlp-runes-pending');
+		}, 2500);
 	})();
+</script>
+<script>
+	import { runeIntro } from '../scripts/runes/intro';
+	runeIntro();
 </script>
 {jsonLdBlocks.map((schema) => <script type="application/ld+json" set:html={JSON.stringify(schema)} />)}

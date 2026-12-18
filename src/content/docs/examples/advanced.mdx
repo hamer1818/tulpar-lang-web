@@ -21,7 +21,7 @@ print("Starting server...");
 int sockfd = socket_server("127.0.0.1", 8080);
 if (sockfd == -1) {
     print("Failed to start server");
-    return;
+    exit(1);
 }
 
 print("Server listening on 127.0.0.1:8080");
@@ -31,7 +31,7 @@ int client_sock = socket_accept(sockfd);
 if (client_sock == -1) {
     print("Accept failed");
     socket_close(sockfd);
-    return;
+    exit(1);
 }
 
 print("Client connected");
@@ -59,13 +59,13 @@ int db = db_open("query_test.db");
 
 if (db != 0) {
     print("Creating table...");
-    db_query(db, "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT);");
+    db_execute(db, "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT);");
 
     print("Inserting data...");
-    db_query(db, "INSERT INTO users (name) VALUES ('Tulpar');");
+    db_execute(db, "INSERT INTO users (name) VALUES (?);", ["Tulpar"]);
 
     print("Querying data...");
-    array results = db_query(db, "SELECT * FROM users;");
+    json results = db_query(db, "SELECT * FROM users;");
 
     print("Results:");
     print(results);

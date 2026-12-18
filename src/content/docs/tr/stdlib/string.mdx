@@ -1,35 +1,65 @@
 ---
 title: Metin Fonksiyonları
-description: Tulpar'daki metin (string) işleme fonksiyonları.
+description: Tulpar'ın yerleşik metin (string) fonksiyonları — harf dönüşümü, arama, kesme, bölme, doğrulama ve bayt düzeyi yardımcılar.
 ---
+
+Metin fonksiyonları yerleşiktir — `import` gerekmez. Metinler UTF-8 bayt
+dizileridir: `length` ve `substring` karakter değil **bayt** sayar.
 
 ## Dönüşüm
 
 | Fonksiyon | Açıklama | Örnek |
 |-----------|-------------|---------|
-| `upper(s)` | Büyük harfe çevirir | `upper("test") // "TEST"` |
-| `lower(s)` | Küçük harfe çevirir | `lower("TEST") // "test"` |
+| `upper(s)` / `toUpper(s)` | ASCII harfleri büyütür | `upper("test") // "TEST"` |
+| `lower(s)` / `toLower(s)` | ASCII harfleri küçültür | `lower("TEST") // "test"` |
+| `capitalize(s)` | İlk harfi büyütür | `capitalize("ada lovelace") // "Ada lovelace"` |
+| `reverse(s)` | Baytları ters çevirir | `reverse("abc") // "cba"` |
 | `trim(s)` | Baş ve sondaki boşlukları siler | `trim("  a  ") // "a"` |
 
-## Arama ve Kontrol
+`upper` ve `lower` yalnız `a`–`z` / `A`–`Z` harflerini değiştirir:
+`upper("çğı")` yine `"çğı"` olarak kalır.
+
+## Arama ve kontrol
 
 | Fonksiyon | Açıklama | Örnek |
 |-----------|-------------|---------|
-| `contains(s, sub)` | Alt metni içeriyor mu? | `contains("merhaba", "er") // true` |
-| `index_of(s, sub)` | Alt metnin konumu | `index_of("test", "e") // 1` |
-| `starts_with(s, sub)` | İle mi başlıyor? | `starts_with("abc", "a") // true` |
-| `ends_with(s, sub)` | İle mi bitiyor? | `ends_with("abc", "c") // true` |
+| `contains(s, alt)` | `s` içinde `alt` var mı? | `contains("merhaba", "er") // true` |
+| `indexOf(s, alt)` | İlk eşleşmenin bayt konumu, yoksa `-1` | `indexOf("test", "e") // 1` |
+| `startsWith(s, on)` | Önekle mi başlıyor? | `startsWith("abc", "a") // true` |
+| `endsWith(s, son)` | Sonekle mi bitiyor? | `endsWith("abc", "c") // true` |
+| `count(s, alt)` | Kaç kez geçiyor? | `count("banana", "a") // 3` |
 
 ## Düzenleme
 
 | Fonksiyon | Açıklama | Örnek |
 |-----------|-------------|---------|
-| `replace(s, old, new)` | Metin değiştirme | `replace("a-b", "-", "+") // "a+b"` |
-| `substring(s, start, len)` | Alt metin alma | `substring("test", 1, 2) // "es"` |
+| `replace(s, eski, yeni)` | Her geçişi değiştirir | `replace("a-b-c", "-", "+") // "a+b+c"` |
+| `substring(s, bas, son)` | `bas`'tan `son`'a kadar (`son` hariç) baytlar | `substring("test", 1, 3) // "es"` |
+| `repeat(s, n)` | `n` kez tekrarlar | `repeat("ab", 3) // "ababab"` |
+| `split(s, ayirici)` | Bir `str[]`'ye böler | `split("a,b", ",") // ["a", "b"]` |
+| `join(ayirici, dizi)` | Diziyi `ayirici` ile birleştirir | `join("-", ["a", "b"]) // "a-b"` |
 
-## Dizi İşlemleri
+`+` metinleri birleştirir ve öbür tarafı metne çevirir:
+`"a" + 1 + true` sonucu `"a1true"`.
+
+## Doğrulama
 
 | Fonksiyon | Açıklama | Örnek |
 |-----------|-------------|---------|
-| `split(s, delim)` | Metni böler (dizi döndürür) | `split("a,b", ",") // ["a", "b"]` |
-| `join(arr, delim)` | Diziyi birleştirir | `join(["a", "b"], "-") // "a-b"` |
+| `isEmpty(s)` | Boş mu? | `isEmpty("") // true` |
+| `isDigit(s)` | Yalnız `0`–`9` mu? | `isDigit("12a") // false` |
+| `isAlpha(s)` | Yalnız harf mi? | `isAlpha("ab1") // false` |
+
+## Baytlar ve terminal genişliği
+
+| Fonksiyon | Açıklama | Örnek |
+|-----------|-------------|---------|
+| `length(s)` | Bayt cinsinden uzunluk | `length("çay") // 4` |
+| `ord(s, i)` | `s`'nin `i`. baytı (0–255); aralık dışında `-1` | `ord("A", 0) // 65` |
+| `chr(n)` | Bayt değerinden tek baytlık metin | `chr(66) // "B"` |
+| `display_width(s)` | `s`'nin terminalde kapladığı sütun — UTF-8 farkında; ANSI renk kodları 0, geniş karakter ve emoji 2 | `display_width("çay") // 3` |
+| `fit_width(s, g)` | Tam `g` sütuna keser (`…` ile) ya da boşlukla doldurur | `fit_width("merhaba dunya", 6) // "merha…"` |
+
+Sütun hizalamak için `length` değil `display_width` ve `fit_width` kullanın.
+
+Düzenli ifadeler için bkz. [Yerleşik Fonksiyonlar → Regex](/tr/stdlib/builtins/#regex).

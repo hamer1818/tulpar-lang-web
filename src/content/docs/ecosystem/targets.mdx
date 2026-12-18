@@ -1,0 +1,163 @@
+---
+title: Build Targets (Web & Android)
+description: Compile one Tulpar program for the desktop, the browser (WebAssembly) or Android (APK / AAB), and describe the build once in tulpar.toml.
+---
+
+The same Tulpar program compiles to three kinds of target. The language
+and the standard library behave the same on all of them; only the
+toolchain and the packaging differ.
+
+| Target | Command | Output |
+|--------|---------|--------|
+| Desktop (default) | `tulpar build app.tpr app` | Native executable |
+| Web | `tulpar build --target=web app.tpr out/app` | `app.html` + `app.js` + `app.wasm` |
+| Android | `tulpar build --apk app.tpr app` | Signed `app.apk` |
+| Android (Play Store) | `tulpar build --aab app.tpr app` | Signed `app.aab` |
+
+## Desktop
+
+```bash
+tulpar app.tpr                 # compile + run
+tulpar build app.tpr myapp     # standalone native binary
+```
+
+See [Installation](/intro/installation/) for the toolchain each desktop
+platform needs.
+
+## Web (WebAssembly)
+
+```bash
+tulpar build --target=web app.tpr out/app
+# → out/app.html + out/app.js + out/app.wasm
+```
+
+- The page is a plain console: `print` output appears in a `<pre>` block.
+  A program that wants graphics brings them through a
+  [native extension](/ecosystem/native-extensions/).
+- The output name is a *base*: `.html` / `.js` / `.wasm` are appended
+  (`out/app` and `out/app.html` mean the same). The output directory is
+  created if needed.
+- Serve the files over HTTP, not `file://`.
+- `async` / `await` works in the browser.
+- `TULPAR_WEB_ASSETS=dir` embeds a directory in the program's virtual
+  file system, at the same relative path, so `read_file("dir/data.json")`
+  works in the browser.
+
+**Toolchain:** the web target links with Emscripten's `em++` (activate
+`emsdk` first) against the web runtime archive
+`libtulpar_runtime_web.a`. That archive is not part of the release
+downloads: build it from a source checkout with
+`wasm/build_runtime_web.sh`, then run `tulpar` from the checkout or point
+`TULPAR_WEB_LIB_DIR` at its `wasm/dist` directory.
+
+## Android
+
+```bash
+tulpar build --target=android app.tpr out   # staging directory (arm64-v8a + x86_64)
+tulpar build --apk app.tpr app              # → app.apk, signed
+tulpar build --aab app.tpr app              # → app.aab for the Play Console
+```
+
+From one compiled module the compiler emits a device (`arm64-v8a`) and an
+emulator (`x86_64`) library and packages them as a NativeActivity app.
+
+**What you need:**
+
+- The **Android kit** — install it once with `tulpar update --android`
+  (every later `tulpar update` refreshes it).
+- The **Android NDK r27 or newer** — found through `TULPAR_ANDROID_NDK`,
+  `ANDROID_HOME` / `ANDROID_SDK_ROOT`, or Android Studio's default
+  location.
+- The **Android SDK build tools** (`aapt2`, `zipalign`, `apksigner`) and a
+  Java runtime — `TULPAR_ANDROID_SDK` points at the SDK if it is not
+  found automatically. `--aab` also needs
+  [bundletool](https://github.com/google/bundletool/releases).
+
+### Signing
+
+Without configuration, the APK is signed with the standard debug key
+(`~/.android/debug.keystore`, created if missing) — fine for
+`adb install`, not for the Play Store. For a release signature, set:
+
+```bash
+export TULPAR_ANDROID_KEYSTORE=release.keystore
+export TULPAR_ANDROID_KEY_ALIAS=myapp
+export TULPAR_ANDROID_KS_PASS=...      # the keystore password
+```
+
+Create the keystore once with
+`keytool -genkeypair -keystore release.keystore -alias myapp -keyalg RSA -keysize 2048 -validity 10000`
+and keep it safe: every update of a published app must be signed with
+the same key.
+
+### Assets
+
+`[android] assets = "assets"` in `tulpar.toml` (or
+`TULPAR_ANDROID_ASSETS=assets`) packs a directory into the app, at the
+same relative path.
+
+## The `tulpar.toml` build
+
+Describe the target once and run a bare `tulpar build`:
+
+```toml
+name = "my-app"
+version = "1.0.0"
+
+[android]
+package = "dev.example.myapp"
+name = "My App"
+icon = "icon.png"
+orientation = "portrait"
+version_code = "1"
+version_name = "1.0"
+
+[build]
+target = "apk"                 # desktop | web | android | apk | aab
+entry  = "app.tpr"
+output = "my-app"
+```
+
+```bash
+tulpar build          # reads [build] → my-app.apk
+```
+
+Command-line flags still win (`tulpar build --target=web app.tpr`
+overrides the manifest), so the file is a default, not a lock. A key the
+manifest does not recognise is reported as a warning and ignored; the
+rest of the file still applies.
+
+### `[android]` keys
+
+| Key | Meaning | Default |
+|-----|---------|---------|
+| `package` | Application id, e.g. `dev.example.myapp` | derived from the output name |
+| `name` | Label under the icon | output name |
+| `icon` | PNG used as the launcher icon | Android default |
+| `orientation` | `landscape`, `portrait` or `sensor` | `landscape` |
+| `version_code` / `version_name` | Store version (integer) / version shown to users | `1` / `1.0` |
+| `target_sdk` | Target API level | `36` (what Google Play requires) |
+| `assets` | Directory packed into the app | — |
+| `splash_color` | Background colour while starting | `#10121A` |
+| `cutout` | Display-cutout mode: `short_edges`, `default` or `never` | `default` |
+| `internet` | `INTERNET` permission | `true` |
+| `lan` | Local-network multicast permission (needs `internet`) | `false` |
+| `bildirim` | Notification permission (Android 13+) | `false` |
+| `url_scheme` | Deep-link scheme that opens the app, e.g. `myapp` | — |
+
+Each also has an environment variable that overrides the file, e.g.
+`TULPAR_ANDROID_VERSION_CODE`, `TULPAR_ANDROID_TARGET_SDK`,
+`TULPAR_ANDROID_INTERNET=0`. An invalid value (a non-numeric
+`version_code`, a `target_sdk` below 26, a malformed `url_scheme`) stops
+the build instead of silently falling back.
+
+`TULPAR_ANDROID_DEBUGGABLE=1` marks the app debuggable — Google Play
+rejects such a build.
+
+## Publishing
+
+- **Web:** copy the `.html` / `.js` / `.wasm` (and `.data`, when there
+  are embedded assets) to any static host and serve over HTTP.
+- **Android:** the signed `.apk` installs directly
+  (`adb install -r app.apk`); the `.aab` is what you upload to the
+  Google Play Console. Bump `version_code` for every release.

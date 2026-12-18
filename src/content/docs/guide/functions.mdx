@@ -31,9 +31,35 @@ func fibonacci(int n) {
 ## Calling Functions
 
 ```tulpar
-// Function call
+func add(int a, int b) { return a + b; }
+func fibonacci(int n) { if (n <= 1) { return n; } return fibonacci(n - 1) + fibonacci(n - 2); }
+
 int sum = add(5, 3);
 int fib = fibonacci(10);
+print(sum, fib);   // 8 55
+```
+
+- **Missing trailing arguments** get the default value `0`:
+  `greet("ada")` for `func greet(str name, int times)` passes `times = 0`.
+- **Extra arguments** are reported by the type checker (an error with
+  `--strict`).
+- There is **no overloading**: defining a second top-level function with
+  the same name is a compile error.
+- **Return types** are optional: `func add(int a, int b): int { ... }`
+  declares one; without it the function returns whatever it returns.
+
+## Functions as values
+
+A function's name is a value. Pass it to another function and call it with
+`call(f, args...)`; `call("name", args...)` looks the function up by name
+at run time — handy for tables of handlers.
+
+```tulpar
+func apply(fn, x) { return call(fn, x); }
+func twice(x) { return x * 2; }
+
+print(apply(twice, 21));      // 42
+print(call("twice", 4));      // 8
 ```
 
 ## Lambdas
@@ -88,8 +114,25 @@ print(tick());   // 2
 print(tick());   // 3
 ```
 
-:::note
-Lambdas and closures are fully supported on the AOT path (the default
-`tulpar run` / `tulpar build`). Capture works for parameters and locals across
-any nesting depth.
-:::
+Capture works for parameters and locals across any nesting depth.
+
+### Closures in loops
+
+A variable declared in a `for` header or body is **fresh on every
+iteration** (like JavaScript's `let`), so closures created in a loop each
+keep their own value. A variable declared *before* the loop is shared by
+all of them:
+
+```tulpar
+var fns = [];
+for (int i = 0; i < 3; i++) { push(fns, () => i * 10); }
+print(call(fns[0]), call(fns[1]), call(fns[2]));   // 0 10 20
+
+int shared = 0;
+var gs = [];
+for (int j = 0; j < 3; j++) { shared = j; push(gs, () => shared); }
+print(call(gs[0]), call(gs[2]));                   // 2 2
+```
+
+A closure stored in an object field is called with a dot —
+`o.handler(x)`.

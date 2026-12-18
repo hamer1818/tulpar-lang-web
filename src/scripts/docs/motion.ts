@@ -20,6 +20,7 @@ import {
 	watchReducedMotion,
 } from '../motion/core';
 import { signalGrid } from '../motion/signal-grid';
+import { runeIntro } from '../runes/intro';
 
 const BLOCKS = [
 	'.expressive-code',
@@ -106,7 +107,9 @@ export function boot() {
 	if (!motion) return;
 	markBooted();
 
-	headIn(head);
+	// The header settles in once the page can be seen (the rune intro may
+	// still be holding it hidden).
+	runeIntro().ready.then(() => headIn(head));
 	if (content) {
 		revealBlocks(content);
 		headingRules(content);

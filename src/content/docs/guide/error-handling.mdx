@@ -1,6 +1,6 @@
 ---
-title: Error Handling
-description: Throw, catch, and clean up exceptions in Tulpar with try / catch / finally.
+title: Error Handling & Result
+description: Throw, catch, and clean up exceptions with try / catch / finally — or carry errors as values with the Result module and the `?` operator.
 ---
 
 import TulparPlayground from '../../../components/TulparPlayground.astro';
@@ -15,16 +15,18 @@ A `throw` inside a `try` block transfers control immediately to the
 matching `catch` clause. The thrown value is bound to the catch
 parameter (`e` below).
 
-<TulparPlayground
-	title="Throw and catch"
-	code={String.raw`try {
+export const example1 = String.raw`try {
     print("Inside try block");
     throw "This is an error!";
     print("This should NOT print");
 } catch (e) {
     print("Caught exception: " + e);
 }
-print("After try-catch");`}
+print("After try-catch");`;
+
+<TulparPlayground
+	title="Throw and catch"
+	code={example1}
 />
 
 ## Throwing structured errors
@@ -32,10 +34,8 @@ print("After try-catch");`}
 You aren't limited to strings — throwing a JSON object is the common way
 to attach a `code`, a `message`, and any extra context the caller needs.
 
-<TulparPlayground
-	title="Object throw"
-	code={String.raw`try {
-    arrayJson error = {
+export const example2 = String.raw`try {
+    json error = {
         "message": "Something went wrong",
         "code": 500
     };
@@ -44,7 +44,11 @@ to attach a `code`, a `message`, and any extra context the caller needs.
     print("Caught error object:");
     print("Message: " + err["message"]);
     print("Code: " + toString(err["code"]));
-}`}
+}`;
+
+<TulparPlayground
+	title="Object throw"
+	code={example2}
 />
 
 ## finally — always run cleanup
@@ -53,24 +57,24 @@ to attach a `code`, a `message`, and any extra context the caller needs.
 the `catch` itself re-threw. Use it for releasing files, sockets, or
 mutexes — anything that must execute regardless of the exit path.
 
-<TulparPlayground
-	title="finally always runs"
-	code={String.raw`try {
+export const example3 = String.raw`try {
     print("Try block executing");
     throw "Error with finally";
 } catch (e) {
     print("Caught: " + e);
 } finally {
     print("Finally block - always executes");
-}`}
+}`;
+
+<TulparPlayground
+	title="finally always runs"
+	code={example3}
 />
 
 When no exception is thrown, `catch` is skipped but `finally` still
 runs:
 
-<TulparPlayground
-	title="No exception path"
-	code={String.raw`try {
+export const example4 = String.raw`try {
     print("Try block - no error");
     int x = 5 + 3;
     print("Result: " + toString(x));
@@ -78,15 +82,109 @@ runs:
     print("This should NOT print");
 } finally {
     print("Finally runs anyway");
-}`}
+}`;
+
+<TulparPlayground
+	title="No exception path"
+	code={example4}
 />
 
-## When to use it
+## Uncaught exceptions
+
+An exception that no `try` catches prints its message and ends the
+process with exit status **1**:
+
+```tulpar
+throw "fatal";
+// stderr: Uncaught Exception: fatal   (exit status 1)
+```
+
+## Errors as values: `Result` and `?`
+
+For failures the caller is *expected* to handle, return the error instead
+of throwing it. `import "sonuc";` (Turkish) or `import "result";`
+(English names) gives you a small Result type. A result is a plain `json`
+object `{"tamam": bool, "deger": value, "hata": error}`:
+
+```tulpar
+import "result";
+
+func parse_age(str s): json {
+    int n = toInt(s);
+    if (n <= 0) { return err("bad age: " + s); }
+    return ok(n);
+}
+
+json r = parse_age("x");
+print(is_err(r), unwrap_err(r));   // true bad age: x
+print(unwrap_or(r, 0));            // 0
+print(unwrap(parse_age("41")));    // 41
+```
+
+| Turkish (`sonuc`) | English (`result`) | Does |
+|-------------------|--------------------|------|
+| `tamam(v)` | `ok(v)` | Success holding `v`. |
+| `hata(e)` | `err(e)` | Failure holding `e`. |
+| `tamam_mi(r)` / `hata_mi(r)` | `is_ok(r)` / `is_err(r)` | Test the state. |
+| `ac(r)` | `unwrap(r)` | The value; **throws** the error on failure. |
+| `ac_yoksa(r, d)` | `unwrap_or(r, d)` | The value, or `d` on failure. |
+| `hatasi(r)` | `unwrap_err(r)` | The error. |
+| `donustur(r, f)` | `map_ok(r, f)` | Apply `f` to a success value. |
+| `sonra(r, f)` | `and_then(r, f)` | Chain `f`, which itself returns a result. |
+| `sarmala(f, x)` | `try_call(f, x)` | Call `f(x)`; a thrown exception becomes a failure. |
+
+The keys of the object stay Turkish (`tamam`, `deger`, `hata`) whichever
+module you import.
+
+### The `?` operator
+
+Inside a function, `?` after a call, variable or access **propagates**
+a failure: if the value is an error result, the function returns that
+same result immediately; otherwise `?` yields the success value.
+
+```tulpar
+import "sonuc";
+
+func divide(int a, int b): json {
+    if (b == 0) { return hata("division by zero"); }
+    return tamam(a / b);
+}
+
+func total(int a, int b, int c): json {
+    int x = divide(a, b)?;      // stops here on error
+    int y = divide(x, c)?;
+    return tamam(x + y);
+}
+
+print(ac(total(100, 5, 2)));    // 30
+print(hatasi(total(1, 0, 2)));  // division by zero
+```
+
+`?` is written at the **end** of a statement — a declaration, an
+assignment, a `return` or an expression statement — and only inside a
+function body (at top level it is a compile error). The ternary
+`a ? b : c` is unaffected.
+
+A result is ordinary `json`, so `match` opens it too:
+
+```tulpar
+import "sonuc";
+
+json r = hata("not found");
+print(match r {
+    {tamam: true, deger} => "got " + toString(deger),
+    {hata}               => "failed: " + hata,
+    _                    => "?"
+});                               // failed: not found
+```
+
+## When to use which
 
 Tulpar does not use exceptions for normal control flow — the standard
 library returns sentinel values (`-1`, empty strings, JSON `null`) for
-expected failure paths. Reserve `throw` / `catch` for genuine
-error conditions that the caller cannot reasonably anticipate, such as:
+expected failure paths. Use a **Result** when the caller is expected to
+handle the failure, and reserve `throw` / `catch` for genuine error
+conditions that the caller cannot reasonably anticipate, such as:
 
 - I/O failures that escaped a higher-level retry loop
 - Programmer errors detected at runtime (bad input shape, contract

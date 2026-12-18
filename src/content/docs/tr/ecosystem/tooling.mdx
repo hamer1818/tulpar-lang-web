@@ -1,6 +1,6 @@
 ---
 title: Araçlar — LSP / Formatter / VS Code
-description: tulpar --lsp dil sunucusu, tulpar fmt formatlayıcı ve resmi VS Code eklentisi.
+description: tulpar --lsp dil sunucusu, tulpar fmt formatlayıcı, VS Code eklentisi ve yerleşik typecheck, analyze, doc, profile ve cache araçları.
 ---
 
 Tulpar kendi editor tooling'ini ile gelir — ayrı "language plugin"
@@ -17,12 +17,13 @@ Bugün advertise edilen capability'ler:
 
 | Yetenek                               | Verdiği                                              |
 | ------------------------------------- | ---------------------------------------------------- |
-| `textDocument/publishDiagnostics`     | Parser + codegen hataları, structured range, "did you mean" hint. |
+| `textDocument/publishDiagnostics`     | Parser, tip denetimi ve codegen hataları, structured range, "did you mean" hint. |
 | `textDocument/hover`                  | Fonksiyon imzaları + leading-comment doc string'leri (user funcs + 80+ builtin). |
 | `textDocument/completion`             | User fonksiyonları, builtin'ler, keyword'ler, lib modülleri. |
 | `textDocument/definition`             | Çağrı sitesinden tanıma atla.                        |
 | `textDocument/references`             | Bir sembolün her çağrı sitesini bul.                |
 | `textDocument/rename`                 | Tanım + her çağrıda atomik yeniden adlandırma.       |
+| `textDocument/signatureHelp`          | Çağrı yazarken parametre ipuçları.                   |
 
 ## Formatter (`tulpar fmt`)
 
@@ -60,9 +61,34 @@ code --install-extension vscode-tulpar-0.3.0.vsix
 Eklenti workspace başına otomatik `tulpar --lsp` spawn'lar. Ek olarak:
 
 - Status bar düğmeleri: ▶ Tulpar Run, 📦 Tulpar Build.
-- Komutlar: `Tulpar: Run File`, `Tulpar: Build (AOT)`, `Tulpar: Open REPL`, …
+- Komutlar: `Tulpar: Run File`, `Tulpar: Build (AOT)`, `Tulpar: Build & Run (AOT)`, `Tulpar: Check File`, `Tulpar: Debug File`.
+  (Eklentinin eski *Run with VM* ve *Open REPL* komutları artık çalışmaz: derleyici
+  yalnızca AOT.)
 - 30+ snippet: Wings, ORM, http_client, OpenAPI, regex, datetime, paket manifest, …
 - Tam Tulpar grammar'ı için syntax highlighting (typed-return form dahil).
 
 `tulpar.executablePath` veya `tulpar.diagnostics.enabled` değişince
 LSP otomatik restart — pencere reload gerekmez.
+
+## Diğer yerleşik araçlar
+
+Bunların hepsi aynı `tulpar` ikilisinin içinde gelir:
+
+| Komut | Ne yapar |
+|-------|----------|
+| `tulpar typecheck dosya.tpr` | Yalnızca statik tip denetimini çalıştırır; sorun bulursa çıkış kodu 1. Aynı denetimler her derlemeden önce de çalışır — `--no-typecheck` kapatır, `--strict` uyarıları hataya çevirir. |
+| `tulpar analyze dosya.tpr` | Fonksiyon başına bellek ayırma raporu (`@no_alloc` kuralına göre hangilerinin ayırmadığı kanıtlandı) ve hızlı yol ipuçları. |
+| `tulpar doc dosya.tpr` | Fonksiyon ve globallerin hemen üstündeki yorumlardan bir Markdown referansı basar. |
+| `tulpar --profile dosya.tpr` | Programı çalıştırır, fonksiyon başına süre, çağrı sayısı ve arena kullanımı basar. `TULPAR_PROFILE_OUT=dosya` alev grafikleri için katlanmış yığınlar yazar. |
+| `tulpar cache info` / `clean` / `dir` | Derleme önbelleğini gösterir ya da temizler (`~/.cache/tulpar`, 512 MB sınırlı). |
+| `tulpar bindgen baslik.h` | Bir C başlığından yerel eklenti manifesti üretir — bkz. [Yerel Eklentiler](/tr/ecosystem/native-extensions/). |
+| `tulpar debug dosya.tpr` | Editörler için hata ayıklama bağdaştırıcısı (DAP) — bkz. [Hata Ayıklayıcı](/tr/ecosystem/debugger/). |
+
+```text
+$ tulpar --profile uygulama.tpr
+=== tulpar profil — 3 fonksiyon, 1 iplik, toplam oz 19.867 ms ===
+   oz %     oz ms   kapsayici ms      cagri   oz arena KB  fonksiyon
+  52.1    10.352         19.867          1           0.0  <ust duzey>
+  24.2     4.809          4.809     200000           0.0  topla
+  23.7     4.707          4.707     200000           0.0  kare
+```

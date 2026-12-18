@@ -40,7 +40,26 @@ Yeni bir terminal penceresinde:
 tulpar --version
 ```
 
-Çıktıda şuna benzer bir satır görmelisiniz: `TulparLang v2.1.0.x (LLVM)`.
+Çıktıda şuna benzer bir satır görmelisiniz: `TulparLang v3.49.1`.
+
+:::caution[Windows: derlemek için clang++ gerekir]
+Bir programı çalıştırmak (`tulpar dosya.tpr`) ya da derlemek `clang++`
+üzerinden bağlanır; Windows paketleri `clang++` içermez. Onu bir
+[MSYS2](https://www.msys2.org/) **UCRT64** kabuğundan kurun ve
+`ucrt64\bin`'i `PATH`'inize ekleyin:
+
+```bash
+pacman -S mingw-w64-ucrt-x86_64-clang
+```
+
+MINGW64 değil UCRT64 ortamını kullanın: iki C çalışma zamanını karıştırmak
+bağlamayı bozar ve `tulpar` bunu bağlamadan önce denetler. `tulpar
+version`, `fmt`, `typecheck`, `pkg` ve `--lsp` `clang++` olmadan da
+çalışır.
+:::
+
+Linux ve macOS'ta `tulpar` sistemin `clang++`'ını kullanır (macOS'ta
+Xcode Command Line Tools'taki Apple sürümü: `xcode-select --install`).
 
 ## Windows GUI kurucu
 
@@ -59,9 +78,18 @@ ilgili dosyayı indirin:
 | Platform                                  | Dosya                          |
 | ----------------------------------------- | ------------------------------ |
 | Linux x86\_64                             | `tulpar-linux-x64`             |
-| macOS (Intel + Apple Silicon)             | `tulpar-macos-universal`       |
-| Windows x86\_64 (taşınabilir binary)      | `tulpar-windows-x64.exe`       |
+| macOS (Apple Silicon)                     | `tulpar-macos-arm64`           |
+| Windows x86\_64 (taşınabilir klasör)      | `tulpar-windows-x64.zip`       |
 | Windows x86\_64 (GUI kurucu)              | `tulpar-setup-windows-x64.exe` |
+| Android derleme kiti                      | `tulpar-android-kit.tar.gz`    |
+
+Her platformun bir de `libtulpar_runtime-<platform>.a` çalışma zamanı
+arşivi vardır; onu `tulpar` ikilisinin yanında tutun. Hazır ikililer
+Intel Mac'leri desteklemez — orada [kaynak koddan derleyin](#kaynak-koddan-derleme).
+Windows zip'i taşınabilir bir klasördür: istediğiniz yere açın ve
+`tulpar.exe`'yi içinden çalıştırın; klasör dışına hiçbir şey yazmaz.
+`tulpar-macos-universal` aynı Apple Silicon ikilisinin eski adıdır; eski
+`tulpar update` sürümleri çalışmaya devam etsin diye yayınlanır.
 
 Linux ve macOS'ta dosyayı çalıştırılabilir hâle getirip `PATH`'inize
 taşıyın:
@@ -78,7 +106,24 @@ tulpar update
 ```
 
 Komut, kurulu binary'yi en güncel sürümle değiştirir. Tek satırlık
-installer'ı tekrar çalıştırmak da aynı sonucu verir.
+installer'ı tekrar çalıştırmak da aynı sonucu verir. `tulpar update
+--check` yalnızca yeni sürüm olup olmadığını bildirir; `tulpar update
+--android` [Android derleme kitini](/tr/ecosystem/targets/) de kurar.
+
+## Sürümü doğrulama
+
+Her sürüm `SHA256SUMS.txt` ve TulparLang sürüm anahtarıyla atılmış ayrık
+bir GPG imzası `SHA256SUMS.txt.asc` ile gelir. Kurulum betikleri SHA-256
+özetlerini zaten denetler; imza elle indirmeler için ek bir katmandır:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hamer1818/TulparLang/main/release-public.asc \
+  | gpg --import
+gpg --verify SHA256SUMS.txt.asc SHA256SUMS.txt
+sha256sum -c SHA256SUMS.txt --ignore-missing
+```
+
+Anahtar parmak izi: `CE5C 22BD EA61 58BC 8221 3A7E 4396 41B3 0E8D FDEE`.
 
 ## Kaldırma
 
@@ -99,7 +144,8 @@ yolu kullanın. Çoğu kullanıcı yukarıdaki tek satırlık kurulumu tercih
 etmelidir.
 
 **Ön koşullar:** GCC veya Clang (C++17), **LLVM 18 veya üzeri** (18'den
-22'ye kadar test edilir) ve **CMake 3.14+**. Derleme, LLVM'in
+22'ye kadar test edilir) ve **CMake 3.14+**. OpenSSL isteğe bağlıdır;
+HTTP istemcisinde `https://` ve `wings_tls`'i açar. Derleme, LLVM'in
 *geliştirme* ağacını gerektirir — başlıklar artı statik kütüphaneler
 (`LLVMCore`, `LLVMSupport`, …) — yalnızca `clang` derleyicisi değil.
 
@@ -141,12 +187,10 @@ export PATH="$(brew --prefix llvm@18)/bin:$PATH"
 
 **Windows:** resmi LLVM kurucusu ve Chocolatey yalnızca `clang`
 derleyicisini sunar — Tulpar'ın link ettiği statik dev kütüphanelerini
-değil. Güvenilir yol **MSYS2** (mingw64):
+değil. **MSYS2**'yi ve onun **UCRT64** kabuğunu kullanın:
 
 ```bash
-pacman -S mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake \
-          mingw-w64-x86_64-llvm mingw-w64-x86_64-zlib \
-          mingw-w64-x86_64-zstd mingw-w64-x86_64-libxml2
+pacman -S mingw-w64-ucrt-x86_64-{gcc,clang,cmake,ninja,llvm,zlib,zstd,libxml2,openssl}
 ```
 
 #### Klonla ve derle
@@ -156,27 +200,20 @@ git clone https://github.com/hamer1818/TulparLang.git
 cd TulparLang
 ```
 
-**Linux / macOS:**
+Linux'ta, macOS'ta ve Windows'ta (MSYS2 UCRT64 kabuğunun içinde):
 
 ```bash
 ./build.sh
 ```
 
-**Windows:**
-
-```powershell
-.\build.ps1
-```
-
-`build.bat` / `build.ps1` toolchain'i otomatik algılar: varsa MSVC + bir
-Windows LLVM dev ağacı (`C:\Program Files\LLVM`), yoksa bir MSYS2
-mingw64 kurulumu (`C:\msys64`).
+`build.ps1` / `build.bat` yoktur; Windows da öbür platformlarla aynı
+yoldan derlenir.
 
 Sonuç olarak repo kökünde `tulpar` (Windows'ta `tulpar.exe`) ve
-AOT-derlenmiş kullanıcı binary'lerinin link ettiği
-`libtulpar_runtime.a` (Windows'ta `.lib`) üretilir.
+AOT-derlenmiş kullanıcı binary'lerinin link ettiği `libtulpar_runtime.a`
+üretilir.
 
-`build.sh` ve `build.ps1` her çağrıda build dizinini siler.
+`build.sh` her çağrıda build dizinini siler.
 Geliştirme sırasında artımlı yeniden derleme için doğrudan CMake
 kullanın:
 

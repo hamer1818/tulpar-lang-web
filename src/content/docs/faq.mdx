@@ -47,7 +47,7 @@ head:
             "name": "What platforms does Tulpar run on?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Linux, macOS, and Windows (both MSVC and MinGW toolchains). The compiler is built with CMake and LLVM 18 or newer."
+              "text": "Release binaries are published for Linux x64, macOS on Apple Silicon and Windows x64 (MinGW/UCRT64). Programs can also be built for the browser (WebAssembly) and Android. Building the compiler from source needs CMake and LLVM 18 or newer."
             }
           },
           {
@@ -127,8 +127,11 @@ Yes. Tulpar is MIT-licensed and developed in the open on
 
 ## What platforms does Tulpar run on?
 
-Linux, macOS, and Windows (both MSVC and MinGW toolchains). The compiler is
-built with CMake and requires LLVM 18 or newer.
+Release binaries are published for Linux x64, macOS on Apple Silicon and
+Windows x64 (MinGW/UCRT64; MSVC is not supported). Programs can also be
+built for the browser (WebAssembly) and Android — see
+[Targets](/ecosystem/targets/). Building the compiler from source needs CMake
+and LLVM 18 or newer.
 
 ## How do I install Tulpar?
 

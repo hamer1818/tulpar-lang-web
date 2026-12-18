@@ -14,9 +14,7 @@ göz atın.
 Aşağıdaki örneği bu sayfanın içinde düzenleyip **Çalıştır**'a
 tıklayabilirsiniz — kurulum gerekmez:
 
-<TulparPlayground
-	title="İlk Programınız"
-	code={String.raw`// UTF-8 desteği ile Merhaba Dünya
+export const example1 = String.raw`// UTF-8 desteği ile Merhaba Dünya
 str selamlama = "Merhaba Dünya!";
 print(selamlama);
 
@@ -27,7 +25,11 @@ func kare(int n) {
 
 // Kullanım
 int sonuc = kare(5);
-print("5'in karesi:", sonuc);`}
+print("5'in karesi:", sonuc);`;
+
+<TulparPlayground
+	title="İlk Programınız"
+	code={example1}
 />
 
 ## Yerel olarak çalıştırma
@@ -39,13 +41,10 @@ Programı `merhaba.tpr` adında bir dosyaya kaydedip terminalden
 tulpar merhaba.tpr
 ```
 
-Varsayılan `tulpar <dosya>` çağrısı LLVM ile AOT derler ve oluşan native
-binary'yi çalıştırır. Anlık başlatma için bytecode VM'i tercih edebilirsiniz
-(çok küçük bir runtime maliyeti karşılığında):
-
-```bash
-tulpar --vm merhaba.tpr
-```
+`tulpar <dosya>` programı tip denetiminden geçirir, LLVM ile önceden (AOT)
+derler ve oluşan native binary'yi çalıştırır. Derlenen programlar içeriğe
+göre önbelleğe alınır; değişmeyen bir dosyayı yeniden çalıştırmak anında
+başlar. Programın çıkış kodu `tulpar`'ın çıkış kodu olur.
 
 Tulpar toolchain'i olmadan dağıtabileceğiniz tek başına bir native
 executable üretmek için:
@@ -54,17 +53,10 @@ executable üretmek için:
 tulpar build merhaba.tpr      # → ./merhaba (Windows'ta merhaba.exe)
 ```
 
-## Etkileşimli REPL
-
-Tulpar'ın bir REPL'i (Oku-Değerlendir-Yazdır Döngüsü) de var.
-Argümansız çağırın:
-
-```bash
-tulpar --repl
-```
-
-Yazdığınız ifadeleri / komutları anında değerlendirir. Çıkmak için
-`Ctrl+D` (Linux/macOS) ya da `Ctrl+Z` (Windows) kullanın.
+Tulpar'da yorumlayıcı ve REPL yoktur — her program derlenir. Kısa bir
+parçayı hızlıca denemek için bu sayfalardaki oyun alanlarını kullanın ya
+da [VS Code eklentisiyle](/tr/ecosystem/tooling/) editörünüzde bir
+karalama `.tpr` dosyası açık tutun.
 
 ## Sıradaki adımlar
 

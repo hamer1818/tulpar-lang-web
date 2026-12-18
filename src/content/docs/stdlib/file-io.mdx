@@ -1,40 +1,52 @@
 ---
 title: File I/O
-description: Learn how to read and write files in Tulpar.
+description: Read, write and append files, check paths, create directories and find files by pattern in Tulpar.
 ---
 
-## Reading Files
+File functions are built in — no import needed. Paths are relative to
+the working directory. Reads and writes are byte-safe: content with NUL
+bytes or binary data comes back unchanged.
 
-You can read the entire content of a file into a string.
+| Function | Returns |
+|----------|---------|
+| `read_file(path)` | The whole file as `str`; `null` if it cannot be opened |
+| `write_file(path, data)` | Replaces the file; `true` once every byte is written |
+| `append_file(path, data)` | Appends; `true` on success |
+| `file_exists(path)` | `true` for an existing file **or** directory |
+| `make_dirs(path)` | Creates the directory and its parents (`mkdir -p`); `true` if it exists afterwards, `false` if part of the path is a file |
+| `file_glob(pattern)` | Matching paths (`*`, `?`) as an array, e.g. `["./a.txt"]`; `[]` if none |
 
-```tulpar
-str content = read_file("test.txt");
-print(content);
-```
-
-## Writing Files
-
-You can write content to a file. This will overwrite the existing content.
-
-```tulpar
-write_file("test.txt", "Hello Tulpar!");
-```
-
-## Appending to Files
-
-You can append content to the end of a file.
+## Reading
 
 ```tulpar
-append_file("test.txt", "\nNew line");
-```
-
-## Checking Existence
-
-You can check if a file exists.
-
-```tulpar
-bool exists = file_exists("test.txt");
-if (exists) {
-    print("File found!");
+str content = read_file("notes.txt");
+if (content == null) {
+    print("cannot open notes.txt");
+} else {
+    print(content);
 }
 ```
+
+## Writing and appending
+
+```tulpar
+write_file("log.txt", "first line\n");     // replaces the file
+append_file("log.txt", "second line\n");   // adds to the end
+print(read_file("log.txt"));
+```
+
+## Directories and patterns
+
+```tulpar
+make_dirs("out/reports/2026");
+write_file("out/reports/2026/a.txt", "A");
+write_file("out/reports/2026/b.txt", "B");
+
+str[] files = file_glob("out/reports/2026/*.txt");
+for (int i = 0; i < length(files); i++) {
+    print(files[i], file_exists(files[i]));
+}
+```
+
+There is no built-in delete or rename; run a shell command with
+[`sys_run`](/stdlib/builtins/#process--environment) if you need one.

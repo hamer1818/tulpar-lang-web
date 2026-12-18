@@ -1,6 +1,6 @@
 ---
 title: Tooling — LSP, Formatter, VS Code
-description: tulpar --lsp language server, tulpar fmt formatter, and the official VS Code extension.
+description: tulpar --lsp language server, tulpar fmt formatter, the VS Code extension, and the built-in typecheck, analyze, doc, profile and cache tools.
 ---
 
 Tulpar ships its own editor tooling — no separate "language plugin"
@@ -18,12 +18,13 @@ advertised today:
 
 | Capability                        | What it gives you                                   |
 | --------------------------------- | --------------------------------------------------- |
-| `textDocument/publishDiagnostics` | Parser + codegen errors, structured ranges, did-you-mean hints. |
+| `textDocument/publishDiagnostics` | Parser, type-check and codegen errors, structured ranges, did-you-mean hints. |
 | `textDocument/hover`              | Function signatures + leading-comment doc strings (user funcs + 80+ builtins). |
 | `textDocument/completion`         | User functions, builtins, keywords, lib modules.    |
 | `textDocument/definition`         | Jump from a call site to the declaration.           |
 | `textDocument/references`         | Find every call site of a symbol.                   |
 | `textDocument/rename`             | Atomic rename across declaration + every call.      |
+| `textDocument/signatureHelp`      | Parameter hints while you type a call.              |
 
 Diagnostics use a process-global "structured sink" — the same Rust-style
 caret-and-hint output the CLI prints, but emitted as LSP `Diagnostic`
@@ -66,12 +67,37 @@ The extension auto-spawns `tulpar --lsp` per workspace and forwards every
 LSP capability above. It also adds:
 
 - Status bar buttons: ▶ Tulpar Run, 📦 Tulpar Build.
-- Commands: `Tulpar: Run File`, `Tulpar: Build (AOT)`, `Tulpar: Open REPL`, …
+- Commands: `Tulpar: Run File`, `Tulpar: Build (AOT)`, `Tulpar: Build & Run (AOT)`, `Tulpar: Check File`, `Tulpar: Debug File`.
+  (The extension's older *Run with VM* and *Open REPL* commands no longer work: the
+  compiler is AOT-only.)
 - 30+ snippets covering Wings, ORM, http_client, OpenAPI, regex, datetime, the package manifest, and more.
 - Syntax highlighting for the full Tulpar grammar including the typed-return form.
 
 When you edit `tulpar.executablePath` or toggle `tulpar.diagnostics.enabled`,
 the extension restarts the LSP automatically — no window reload needed.
+
+## Other built-in tools
+
+All of these ship inside the same `tulpar` binary:
+
+| Command | What it does |
+|---------|--------------|
+| `tulpar typecheck file.tpr` | Runs only the static type checker; exit status 1 when it finds issues. The same checks run before every build — `--no-typecheck` turns them off, `--strict` turns warnings into errors. |
+| `tulpar analyze file.tpr` | Allocation report per function (which ones are proven allocation-free under the `@no_alloc` rule) plus fast-path hints. |
+| `tulpar doc file.tpr` | Prints a Markdown reference built from the comments directly above functions and globals. |
+| `tulpar --profile file.tpr` | Runs the program and prints time, call count and arena usage per function. `TULPAR_PROFILE_OUT=file` writes folded stacks for flame graphs. |
+| `tulpar cache info` / `clean` / `dir` | Shows or clears the compile cache (`~/.cache/tulpar`, capped at 512 MB). |
+| `tulpar bindgen header.h` | Generates a native-extension manifest from a C header — see [Native Extensions](/ecosystem/native-extensions/). |
+| `tulpar debug file.tpr` | Debug adapter (DAP) for editors — see [Debugger](/ecosystem/debugger/). |
+
+```text
+$ tulpar --profile app.tpr
+=== tulpar profil — 3 fonksiyon, 1 iplik, toplam oz 19.867 ms ===
+   oz %     oz ms   kapsayici ms      cagri   oz arena KB  fonksiyon
+  52.1    10.352         19.867          1           0.0  <ust duzey>
+  24.2     4.809          4.809     200000           0.0  add
+  23.7     4.707          4.707     200000           0.0  sq
+```
 
 ## Editors other than VS Code
 

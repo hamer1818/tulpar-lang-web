@@ -1,6 +1,6 @@
 ---
 title: Async / Await
-description: Cooperative concurrency in Tulpar with async functions, await, sleep_async, gather, and the non-blocking HTTP client.
+description: Cooperative concurrency in Tulpar with async functions, await, sleep_async, gather, timeouts, cancellation and the non-blocking HTTP client.
 ---
 
 Tulpar has a built-in **async/await** runtime: a single-threaded,
@@ -157,6 +157,38 @@ covers every child. An async rejection that nobody awaits, or that
 reaches the top level uncaught, prints `Uncaught Exception` and exits
 with a non-zero status.
 
+## Timeouts and cancellation
+
+`with_timeout(p, ms)` returns a promise that rejects with
+`"zaman asimi / timeout"` if `p` has not settled within `ms`
+milliseconds — and cancels `p`'s work. `cancel(p)` cancels a task
+cooperatively: it throws `"iptal edildi / cancelled"` at the task's next
+`await`. It returns `false` if the task had already finished. Cancelling
+a `gather` cancels its children too.
+
+```tulpar
+async func slow(int ms) {
+    await sleep_async(ms);
+    return ms;
+}
+
+async func demo() {
+    try {
+        int v = await with_timeout(slow(500), 50);
+        print("got", v);
+    } catch (e) {
+        print("caught:", e);              // caught: zaman asimi / timeout
+    }
+    print(await with_timeout(slow(10), 200));   // 10
+
+    var p = slow(300);
+    print(cancel(p));                     // true
+    try { await p; } catch (e) { print("cancelled:", e); }
+    return 0;
+}
+await demo();
+```
+
 ## Non-blocking HTTP client
 
 The headline use of async I/O is the **non-blocking HTTP client**.
@@ -198,8 +230,8 @@ client. The wrappers are `http_get_async`, `http_post_async`,
   handler context, so a `try` that spans an `await` works correctly even
   while sibling coroutines throw and catch independently.
 - **Parameter limit.** `async func` supports up to **16** parameters.
-- **AOT-only.** Like every Tulpar feature, async lives only on the
-  AOT/LLVM path — there is no VM fallback.
+- **Every target.** Async works the same on desktop, in the browser
+  ([web target](/ecosystem/targets/)) and on Android.
 
 ## When to reach for async vs threads
 

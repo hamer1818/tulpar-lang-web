@@ -42,7 +42,10 @@ with CI.
 | `assert(cond, msg)` | Generic boolean check; `cond` is truthy or the test fails with `msg` |
 | `assert_eq_int(actual, expected)` | Integer equality |
 | `assert_eq_str(actual, expected)` | String equality (byte-exact, with helpful diff in the message) |
-| `assert_eq_bool(actual, expected)` | Boolean (0/1) equality |
+| `assert_eq_float(actual, expected)` | Float equality within `1e-9`, so `0.1 + 0.2` equals `0.3` |
+| `assert_close(actual, expected, tolerance)` | Float equality within your own tolerance |
+| `assert_eq_bool(actual, expected)` | Boolean equality by truthiness — a `bool` and an `int` flag compare |
+| `assert_struct_eq(actual, expected)` | Two struct values equal field by field; the message shows both sides |
 | `assert_contains(haystack, needle)` | Substring check on a string or stringified value |
 | `assert_throws(handler_name, expected_msg_substring)` | Asserts the named function throws; optionally checks the message |
 | `assert_status(http_response, expected_status)` | Asserts a numeric HTTP status appears in a raw response string |
@@ -72,13 +75,15 @@ test_summary();
 
 ## Why type-specialised assertions?
 
-You'll notice there's no generic `assert_eq` — only
-`assert_eq_int`, `assert_eq_str`, `assert_eq_bool`. This is
-deliberate: Tulpar's AOT codegen has a known limitation where
-`json`-typed parameters can lose string identity after a `toJson`
-round-trip when the call goes through the dynamic dispatcher
-(`call()`). The specialised forms compare values directly without
-the round-trip and behave identically on AOT and VM.
+There is no generic `assert_eq`: pick the one that matches the type.
+Each compares the way that type needs — floats with a tolerance,
+booleans by truthiness, structs field by field — and the failure message
+shows both values:
+
+```text
+  FAIL bad: expected 0.31 got 0.30000000000000004 (fark 0.009999999999999953 > 1e-09)
+         + struct: expected {"x":1,"y":3} got {"x":1,"y":2}
+```
 
 ## Tips
 

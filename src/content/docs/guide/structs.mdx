@@ -1,49 +1,172 @@
 ---
-title: Structs
-description: Learn how to define and use custom types (structs) in Tulpar.
+title: Structs & Methods
+description: Define your own record types with struct, give them methods, store them in typed arrays, and know when a struct is copied or shared.
 ---
 
-## Defining Structs
+## Defining a struct
 
-You can define custom data types using the `type` keyword.
+A struct is a named record. `struct` and `type` are the same keyword.
 
 ```tulpar
-// Type definition with default values
+struct Vec2 { float x; float y; }
+
 type Person {
     str name;
     int age;
-    str city = "London";
 }
 ```
 
-## Creating Instances
+Fields have no default-value syntax. In a struct whose fields are all
+`int` / `float` / `bool`, a field you never set reads as `0`, `0.0` or
+`false`. In a struct with a `str` or array field, an unset field is simply
+absent (it reads as `0`, not `""`) — initialise those fields explicitly.
 
-You can create instances of your struct using a constructor-like syntax.
+## Creating and using instances
 
-```tulpar
-// Constructor with named arguments
-Person p1 = Person("Alice", 25, "Manchester");
-Person p2 = Person(name: "Bob", age: 30);  // Uses default city
-```
-
-## Accessing Fields
-
-Fields can be accessed and modified using dot notation.
+Initialise with a literal that names the fields, or declare the variable
+and assign fields one by one. Fields are read and written with `.`.
 
 ```tulpar
-// Access and modify
-print(p1.name, p1.age);
-p1.city = "Bristol";
+struct Person { str name; int age; }
+
+Person p = { name: "Ada", age: 36 };
+p.age += 1;
+print(p.name, p.age);      // Ada 37
+print(p);                  // Person { name: "Ada", age: 37 }
+
+struct Vec2 { float x; float y; }
+Vec2 origin;
+print(origin);             // Vec2 { x: 0, y: 0 }
 ```
 
-## JSON Conversion
-
-Structs can be converted to and from JSON.
+There is no constructor call (`Person("Ada", 36)`) and no named-argument
+syntax; when you want one, write a small function:
 
 ```tulpar
-// Convert struct to JSON string
-str jsonStr = toJson(p1);
+struct Person { str name; int age; }
 
-// Create struct from JSON string
-Person p3 = fromJson("Person", jsonStr);
+func new_person(str name, int age): Person {
+    Person p = { name: name, age: age };
+    return p;
+}
+
+Person p = new_person("Linus", 30);
+print(p.name);
 ```
+
+## Methods
+
+`func Type.name(...)` declares a method; inside it the receiver is the
+implicit `self`. Call it with a dot.
+
+```tulpar
+struct Vec2 { float x; float y; }
+
+func Vec2.len2(): float { return self.x * self.x + self.y * self.y; }
+func Vec2.scaled(float k): Vec2 {
+    Vec2 r = { x: self.x * k, y: self.y * k };
+    return r;
+}
+
+Vec2 a = { x: 3.0, y: 4.0 };
+print(a.len2());           // 25
+print(a.scaled(2.0));      // Vec2 { x: 6, y: 8 }
+```
+
+A **free function** whose first parameter is the struct can be called the
+same way — `area(r)` and `r.area()` are the same call:
+
+```tulpar
+struct Person { str name; int age; }
+
+func greet(Person p): str { return "Hi, " + p.name; }
+
+Person p = { name: "Ada", age: 36 };
+print(p.greet());          // Hi, Ada
+print(greet(p));           // Hi, Ada
+```
+
+:::caution[Known issue]
+In v3.49 a `func Type.name()` method only works on structs whose fields
+are all `int` / `float` / `bool`. On a struct with a `str` or array field
+the call fails at run time (*neither a function nor a field holding a
+closure*). Use the free-function form above for those structs — it works
+for every struct.
+:::
+
+## Value or reference?
+
+Whether a struct is copied depends on its fields:
+
+- **All fields `int` / `float` / `bool`** — the struct is a *value*,
+  stored unboxed. Assignment, passing and returning copy it.
+- **Any `str` or array field** — the struct is a *reference*. Assignment,
+  passing and returning share the same object; a change through one name
+  is visible through the other.
+
+```tulpar
+struct Vec2 { float x; float y; }
+struct Person { str name; int age; }
+
+Vec2 a = { x: 3.0, y: 4.0 };
+Vec2 b = a;
+b.x = 0.0;
+print(a.x);                // 3 — b is a copy
+
+Person p = { name: "Ada", age: 36 };
+Person q = p;
+q.age = 40;
+print(p.age);              // 40 — q and p are the same object
+```
+
+Assigning to a **global** variable always stores a copy. See
+[Memory](/guide/memory/) for the full rule.
+
+## Struct arrays
+
+A struct whose fields are all `int` / `float` / `bool` can be stored in a
+typed array `Name[]`: the elements sit next to each other in memory and
+`arr[i].field` is a direct access, with no key lookup.
+
+```tulpar
+struct Enemy { int id; int hp; float x; }
+
+Enemy[] enemies = [];
+Enemy e1 = { id: 1, hp: 100, x: 0.5 };
+push(enemies, e1);
+Enemy e2 = { id: 2, hp: 50, x: 1.5 };
+push(enemies, e2);
+
+enemies[0].hp -= 34;
+for (e in enemies) { print(e.id, e.hp); }
+
+Enemy last = pop(enemies);
+print(last.id, len(enemies));
+```
+
+`push`, `pop`, `remove_at`, `len`, indexing and `for (x in arr)` all work
+on struct arrays. For structs with a `str` or array field use an untyped
+`array` instead (`array team = [];`).
+
+## JSON conversion
+
+`toJson` turns a struct into a JSON string; `fromJson` parses JSON into a
+`json` value, from which you build the struct again:
+
+```tulpar
+struct Person { str name; int age; }
+
+Person p = { name: "Ada", age: 36 };
+str text = toJson(p);
+print(text);               // {"name":"Ada","age":36}
+
+json j = fromJson(text);
+Person back = { name: j["name"], age: j["age"] };
+print(back.age);           // 36
+```
+
+## C layout
+
+`@repr(C)` before `struct` promises the C field layout, so the struct can
+be passed by value to C code through a
+[native extension](/ecosystem/native-extensions/).

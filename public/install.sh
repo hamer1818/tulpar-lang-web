@@ -98,29 +98,54 @@ probe_tulpar_version() {
     printf '%s' '<bilinmeyen sürüm>'
 }
 
-existing_path=""
-existing_version=""
+# Only a tulpar at $BINARY_PATH gets replaced. One found elsewhere on PATH
+# (another install dir, a source build, a TULPAR_INSTALL_DIR run) is left
+# alone — say so instead of claiming we will replace it.
 if [ -x "$BINARY_PATH" ]; then
-    existing_path="$BINARY_PATH"
-    existing_version="$(probe_tulpar_version "$BINARY_PATH")"
-elif command -v tulpar >/dev/null 2>&1; then
-    existing_path="$(command -v tulpar)"
-    existing_version="$(probe_tulpar_version "$existing_path")"
-fi
-if [ -n "$existing_path" ]; then
     step "Mevcut TulparLang tespit edildi"
-    note "Konum: $existing_path"
-    note "Sürüm: $existing_version"
+    note "Konum: $BINARY_PATH"
+    note "Sürüm: $(probe_tulpar_version "$BINARY_PATH")"
     note "Bu kurulum mevcut sürümü son release ile değiştirecek."
+elif command -v tulpar >/dev/null 2>&1; then
+    other_path="$(command -v tulpar)"
+    step "Başka bir konumda TulparLang var — ona dokunulmayacak"
+    note "Konum: $other_path"
+    note "Sürüm: $(probe_tulpar_version "$other_path")"
+    note "Yeni kurulum: $BINARY_PATH"
+    note "PATH'te hangisi önce gelirse 'tulpar' komutu o olur."
 else
     step "TulparLang sistemde bulunamadı — yeni kurulum yapılacak"
 fi
 
-# 1. Detect OS / asset name. Only x64 / universal builds are published.
-case "$(uname -s)" in
-    Linux)  asset="tulpar-linux-x64";       runtime_asset="libtulpar_runtime-linux-x64.a" ;;
-    Darwin) asset="tulpar-macos-universal"; runtime_asset="libtulpar_runtime-macos-universal.a" ;;
-    *)      echo "Desteklenmeyen işletim sistemi: $(uname -s)" >&2; exit 1 ;;
+# 1. Detect OS + CPU / asset name. Published builds: Linux x86_64 and
+#    macOS Apple Silicon (arm64). The macOS asset was called
+#    `*-macos-universal` until 2026-10-05; that name is now only a
+#    transition copy for old `tulpar update` binaries, so we use the real
+#    `*-macos-arm64` name. Anything else gets a clear message instead of a
+#    binary that cannot start.
+unsupported_platform() {
+    echo "Bu platform için hazır TulparLang ikilisi yayınlanmıyor: $1" >&2
+    echo "Hazır ikililer: Linux x86_64, macOS Apple Silicon (arm64), Windows x64." >&2
+    echo "Kaynaktan derleme: https://tulparlang.dev/intro/installation/" >&2
+    exit 1
+}
+os="$(uname -s)"
+arch="$(uname -m)"
+case "$os" in
+    Linux)
+        case "$arch" in
+            x86_64|amd64) ;;
+            *) unsupported_platform "Linux $arch" ;;
+        esac
+        asset="tulpar-linux-x64"; runtime_asset="libtulpar_runtime-linux-x64.a" ;;
+    Darwin)
+        # A shell running under Rosetta reports x86_64 on an Apple Silicon
+        # Mac; ask the hardware instead of trusting uname -m.
+        if [ "$arch" != "arm64" ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != "1" ]; then
+            unsupported_platform "macOS $arch (Intel)"
+        fi
+        asset="tulpar-macos-arm64"; runtime_asset="libtulpar_runtime-macos-arm64.a" ;;
+    *)  unsupported_platform "$os" ;;
 esac
 
 # 2. Find the latest release. We avoid jq dependency by grepping the
@@ -275,15 +300,15 @@ if ! download_verified "$tmp_bin" "$asset"; then
     exit 1
 fi
 
-# The runtime archive is consumed only by `tulpar build` / AOT, so a
-# missing asset is non-fatal for `tulpar --vm` users — but every
-# release since v2.1.0.x ships it. Warn loudly and continue if the
-# server returns 404 so older releases can still be installed.
+# Every program is compiled (there is no VM), so without the runtime
+# archive `tulpar file.tpr` and `tulpar build` cannot link. Every release
+# since v2.1.0.x ships it; warn loudly but keep going so the compiler's
+# other commands (fmt, typecheck, pkg, --lsp) are still usable.
 step "Runtime kütüphanesi indiriliyor: $runtime_asset"
 if download_verified "$tmp_lib" "$runtime_asset"; then
     install_runtime=1
 else
-    warn "Runtime kütüphanesi indirilemedi veya doğrulanamadı; sadece VM modu kullanılabilir olacak."
+    warn "Runtime kütüphanesi indirilemedi veya doğrulanamadı; programlar derlenip çalıştırılamaz (tulpar update ile tekrar deneyin)."
     install_runtime=0
 fi
 
@@ -314,7 +339,7 @@ case ":${PATH}:" in
 esac
 
 # Smoke test — actually verify the binary loads. Surfaces missing
-# shared libraries (libssl.so.3, glibc version skew, ...) instead of
+# shared libraries / glibc version skew instead of
 # letting the user discover them on their first `tulpar` invocation.
 # Failure aborts loudly so the user knows the install is broken.
 step "Kurulum doğrulanıyor (smoke test)..."
@@ -331,11 +356,16 @@ if [ "$smoke_exit" -ne 0 ] || [ -z "$smoke_output" ]; then
     fi
     echo "" >&2
     echo "Bu kurulum bozuk: ikili dosya yüklendi ama açılmıyor." >&2
-    echo "Olası sebep: eksik sistem kütüphanesi (libssl.so.3, glibc sürüm)." >&2
-    echo "  * Linux: dağıtım paket yöneticinizle openssl/libssl3 yükleyin." >&2
-    echo "  * macOS: brew install openssl@3" >&2
+    echo "Olası sebep: eksik sistem kütüphanesi ya da eski bir glibc sürümü." >&2
     echo "  * Sorun devamsa: github.com/hamer1818/TulparLang/issues" >&2
     exit 1
+fi
+
+# Programs are linked with clang++ (or $TULPAR_CC). It is not part of the
+# release, so say so now rather than on the user's first `tulpar file.tpr`.
+need_clang=0
+if [ -z "${TULPAR_CC:-}" ] && ! command -v clang++ >/dev/null 2>&1; then
+    need_clang=1
 fi
 
 echo ""
@@ -349,6 +379,16 @@ if [ "$verify_enabled" = "1" ]; then
     else
         note "Tüm indirmeler SHA256SUMS.txt ile doğrulandı."
     fi
+fi
+if [ "$need_clang" = "1" ]; then
+    echo ""
+    warn "clang++ bulunamadı: programları derlemek (tulpar dosya.tpr, tulpar build) için gerekli."
+    if [ "$os" = "Darwin" ]; then
+        note "Kurmak için: xcode-select --install"
+    else
+        note "Kurmak için dağıtımınızın clang paketini yükleyin (ör. sudo apt install clang)."
+    fi
+    note "fmt, typecheck, pkg ve --lsp clang++ olmadan da çalışır."
 fi
 show_art
 echo ""

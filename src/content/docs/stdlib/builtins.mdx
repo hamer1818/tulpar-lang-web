@@ -1,6 +1,6 @@
 ---
 title: Built-in Functions
-description: Reference for Tulpar's built-in functions.
+description: Reference for Tulpar's built-in functions — I/O, conversion, type checks, dates, regex, files, crypto, process, terminal, memory and threads.
 ---
 
 ## Input/Output
@@ -9,8 +9,8 @@ description: Reference for Tulpar's built-in functions.
 |----------|-------------|---------|
 | `print(...)` | Print values to console | `print("Hello", x, y);` |
 | `input(prompt)` | Read string from user | `str name = input("Name: ");` |
-| `inputInt(prompt)` | Read integer | `int age = inputInt("Age: ");` |
-| `inputFloat(prompt)` | Read float | `float val = inputFloat("Value: ");` |
+| `input_int(prompt)` | Read integer | `int age = input_int("Age: ");` |
+| `input_float(prompt)` | Read float | `float val = input_float("Value: ");` |
 
 ## Type Conversion
 
@@ -20,6 +20,17 @@ description: Reference for Tulpar's built-in functions.
 | `toFloat(value)` | Convert to float | `float y = toFloat("3.14");` |
 | `toString(value)` | Convert to string | `str s = toString(42);` |
 | `toBool(value)` | Convert to boolean | `bool b = toBool(1);` |
+| `to_struct(value, "Name")` | Checked `json` → struct; throws on a missing or wrong-typed field, ignores extra ones | `User u = to_struct(body, "User");` |
+
+`toInt("abc")` is `0`; `toBool(0)` and `toBool("")` are `false`.
+
+## Type checks
+
+| Function | Description | Example |
+|----------|-------------|---------|
+| `typeof(v)` | Type name: `"int"`, `"float"`, `"string"`, `"bool"`, `"array"`, … | `typeof("s") // "string"` |
+| `isInt(v)` / `isFloat(v)` / `isString(v)` / `isBool(v)` | Scalar type checks | `isInt("1") // false` |
+| `isArray(v)` / `isObject(v)` | Array or JSON object? | `isObject({"a": 1}) // true` |
 
 ## Array Operations
 
@@ -29,7 +40,11 @@ description: Reference for Tulpar's built-in functions.
 | `push(arr, value)` | Add element | `push(arr, 10);` |
 | `pop(arr)` | Remove and return last | `int x = pop(arr);` |
 | `range(n)` | Create integer range | `for (i in range(10)) {...}` |
-| `keys(obj)` | Get object keys (insertion order) | `array k = keys({a:1,b:2});` |
+| `keys(obj)` | Get object keys (insertion order) | `array k = keys({"a": 1, "b": 2});` |
+| `array_fill(n, value)` | `n` elements, all `value` | `int[] z = array_fill(3, 0);` |
+
+More array and JSON functions (`contains`, `indexOf`, `remove_at`, `join`, …)
+are on the [Arrays & JSON](/guide/arrays-json/) page.
 
 ## Datetime
 
@@ -42,7 +57,8 @@ description: Reference for Tulpar's built-in functions.
 | `date_add_seconds(t, d)` | Add `d` seconds to `t` | `int t2 = date_add_seconds(t, 3600);` |
 | `timestamp()` | Current Unix epoch (seconds) | `int now = timestamp();` |
 | `time_ms()` | Current Unix epoch (milliseconds) | `int ms = time_ms();` |
-| `clock_ms()` | Monotonic high-precision timer | `float t = clock_ms();` |
+| `clock_ms()` | Monotonic milliseconds since the program started (float) | `float t = clock_ms();` |
+| `rfc3339(t)` | Unix seconds or an SQLite timestamp → UTC RFC 3339 (`""` if unparseable) | `rfc3339(0) // "1970-01-01T00:00:00Z"` |
 | `sleep(ms)` | Sleep for `ms` milliseconds | `sleep(100);` |
 
 ## Regex
@@ -54,7 +70,7 @@ POSIX/ECMAScript syntax via `std::regex`.
 | `regex_match(pat, s)` | 1 if `s` fully matches `pat` | `int ok = regex_match("[0-9]+", "42");` |
 | `regex_search(pat, s)` | 1 if substring of `s` matches | `int hit = regex_search("\\d+", "x42y");` |
 | `regex_capture(pat, s)` | `[whole, g1, g2, ...]` or `[]` | `array g = regex_capture("(\\w+)=(\\w+)", "a=b");` |
-| `regex_replace(pat, s, r)` | Replace all matches; `$1` etc | `str s = regex_replace("\\d", "x", "_");` |
+| `regex_replace(pat, s, r)` | Replace all matches; `$1` etc | `regex_replace("\\d", "x1y2", "_") // "x_y_"` |
 
 ## Files
 
@@ -65,6 +81,9 @@ POSIX/ECMAScript syntax via `std::regex`.
 | `append_file(path, data)` | Append to existing | `append_file("log.txt", line);` |
 | `file_exists(path)` | Check existence | `bool ok = file_exists("x");` |
 | `file_glob(pattern)` | Shell-style `*` `?` glob | `array f = file_glob("./*.tpr");` |
+| `make_dirs(path)` | Create a directory and its parents (`mkdir -p`) | `make_dirs("out/logs");` |
+
+More file functions are on the [File I/O](/stdlib/file-io/) page.
 
 ## Crypto & security
 
@@ -79,10 +98,19 @@ the runtime runs.
 | `password_verify(pw, stored)` | Constant-time check vs `password_hash` | `bool ok = password_verify(pw, h);` |
 | `secure_token(n)` | CSPRNG base62 string, `n` chars | `str t = secure_token(48);` |
 | `base64_encode(s)` / `base64_decode(s)` | Standard base64 (byte-safe) | `str b = base64_encode(raw);` |
+| `bcrypt_hash(pw, cost)` | bcrypt (`$2b$`) hash; cost 4–31, `0` means 10; passwords over 72 bytes are an error | `str h = bcrypt_hash(pw, 12);` |
+| `bcrypt_verify(pw, hash)` | Constant-time check of a `$2a$`/`$2b$`/`$2y$` hash; a malformed hash gives `false` | `bool ok = bcrypt_verify(pw, h);` |
+| `bcrypt_cost(hash)` | Cost of a bcrypt hash (`0` if malformed) — for re-hashing at a higher cost | `int c = bcrypt_cost(h);` |
+| `sha1_hex(s)` / `sha1(s)` | SHA-1 as 40-char hex / 20 raw bytes — for legacy protocols only | `str h = sha1_hex("abc");` |
+| `uuid_v4()` | Random (CSPRNG) RFC 4122 version 4 UUID | `str id = uuid_v4();` |
+| `hex_decode(s)` | Hex → bytes (`""` if invalid) | `hex_decode("414243") // "ABC"` |
+| `gzip_compress(s)` | gzip (RFC 1952) stream, byte-safe, no zlib needed | `str z = gzip_compress(body);` |
 
 Guidance:
 
-- **Passwords** → `password_hash` / `password_verify`. Never store bare
+- **Passwords** → `password_hash` / `password_verify`, or `bcrypt_hash` /
+  `bcrypt_verify` when the hashes must be read by other systems (bcrypt
+  is compatible with Go, PHP and OpenBSD). Never store bare
   `sha256(pw)` (unsalted, fast to brute-force).
 - **Session / API tokens, salts** → `secure_token`, *not* `randint`
   (which is not cryptographically secure).
@@ -113,16 +141,38 @@ json v = jwt.verify(token, SECRET);   // {"ok":1,"claims":{…}} | {"ok":0,"erro
 |----------|-------------|---------|
 | `env(name)` | Read env var (empty if unset) | `str dbg = env("DEBUG");` |
 | `exit(code)` | Terminate with status | `exit(1);` |
+| `sys_run(cmd)` | Run a shell command; its output streams through; returns the exit code | `int rc = sys_run("git status");` |
+| `sys_lang()` | OS interface language as an ISO 639 code (`"tr"`, `"en"`, …), `""` if unknown | `str lang = sys_lang();` |
+| `shutdown_requested()` | `true` once SIGTERM/SIGINT arrived; the first call installs the handler, a second signal ends the process at once | `while (!shutdown_requested()) { … }` |
 
-## Arena (memory hygiene)
+## Terminal
+
+For full-screen terminal programs (menus, dashboards, games):
+
+| Function | Description |
+|----------|-------------|
+| `read_key()` | One key press, without Enter or echo: `"up"`, `"down"`, `"left"`, `"right"`, `"enter"`, `"esc"`, `"space"`, `"tab"`, `"backspace"`, or the character |
+| `read_key_timeout(ms)` | Like `read_key`, but returns `""` after `ms` milliseconds — for animated screens |
+| `term_width()` / `term_height()` | Terminal size in columns / rows (80 / 24 if unknown) |
+| `screen_open()` | Switch to the alternate screen, hide the cursor, clear |
+| `screen_render(frame)` | Draw a whole frame (a plain string) at once, without flicker |
+| `screen_close()` | Back to the normal screen |
+
+Use `display_width` / `fit_width` from [String Functions](/stdlib/string/)
+to line up columns.
+
+## Memory
 
 | Function | Description | Example |
 |----------|-------------|---------|
-| `arena_save()` | Snapshot current arena tip | `int wm = arena_save();` |
-| `arena_restore(wm)` | Roll back allocs to that tip | `arena_restore(wm);` |
+| `arena_save()` | Open a checkpoint | `int wm = arena_save();` |
+| `arena_drop(wm)` | Free everything made since `wm` and close the checkpoint | `arena_drop(wm);` |
+| `arena_restore(wm)` | Same, but keep the checkpoint open | `arena_restore(wm);` |
+| `persist(v)` | A permanent copy of `v` that survives the checkpoint | `str r = persist(s);` |
+| `mem_stats()` | Memory counters as `json` (`arena_used`, `heap_in_use`, …) | `print(mem_stats());` |
 
-Wings auto-uses these per request so long-running servers don't grow
-memory. Handlers MUST NOT stash arena pointers on globals.
+Wings does this per request, so long-running servers don't grow memory.
+See [Memory](/guide/memory/) for the model and its rules.
 
 ## Threading
 
@@ -135,6 +185,31 @@ memory. Handlers MUST NOT stash arena pointers on globals.
 | `mutex_lock(m)` | Acquire lock | `mutex_lock(m);` |
 | `mutex_unlock(m)` | Release lock | `mutex_unlock(m);` |
 | `mutex_destroy(m)` | Free a mutex | `mutex_destroy(m);` |
+| `atomic_load` / `atomic_store` / `atomic_add` / `atomic_sub` / `atomic_xchg` / `atomic_cas` | Lock-free operations on an `int` global | `atomic_add(counter, 1);` |
+
+See [Concurrency](/guide/concurrency/) for examples and memory orders.
+
+## Shared dictionary
+
+A process-wide, locked key-value store that every thread (and every
+`listen_pool` worker) sees — for rate limits, de-duplication and small
+caches. Values are stored as strings; `ttl` is in seconds, `0` or less
+means no expiry.
+
+| Function | Description | Example |
+|----------|-------------|---------|
+| `shared_set(key, value, ttl)` | Write | `shared_set("k", "v", 0);` |
+| `shared_get(key)` | Read; `""` if missing or expired | `str v = shared_get("k");` |
+| `shared_has(key)` / `shared_del(key)` | Exists? / delete (`true` if something was deleted) | `shared_del("k");` |
+| `shared_add(key, value, ttl)` | Write only if missing; `true` if it wrote | `if (shared_add(ip, "1", 43200)) { … }` |
+| `shared_incr(key, ttl)` | Atomic `+1`; a new key starts at `1` with `ttl` (fixed window) | `int n = shared_incr("hits:" + ip, 60);` |
+| `shared_ttl(key)` | Seconds left; `-1` no expiry, `-2` missing | `int left = shared_ttl(k);` |
+
+
+## Async
+
+`async` / `await`, `gather`, `with_timeout` and `cancel` are covered in
+[Async / Await](/guide/async/).
 
 ## HTTP
 

@@ -7,9 +7,7 @@ import TulparPlayground from '../../../components/TulparPlayground.astro';
 
 ## If-Else Statements
 
-<TulparPlayground
-	title="If / Else"
-	code={String.raw`int age = 18;
+export const example1 = String.raw`int age = 18;
 
 if (age >= 18) {
     print("Adult");
@@ -20,7 +18,11 @@ if (age >= 18) {
 // Logical operators
 if (age >= 18 && age < 65) {
     print("Working age");
-}`}
+}`;
+
+<TulparPlayground
+	title="If / Else"
+	code={example1}
 />
 
 ## Ternary Operator
@@ -30,9 +32,7 @@ so you can use it inline in an assignment, a function argument, or a `return`.
 Only the chosen branch is evaluated (lazy), so a side effect in the untaken
 branch never fires.
 
-<TulparPlayground
-	title="Ternary"
-	code={String.raw`int age = 20;
+export const example2 = String.raw`int age = 20;
 str status = age >= 18 ? "adult" : "minor";
 print(status);                       // adult
 
@@ -43,8 +43,12 @@ func grade(int s) {
 print(grade(85));                    // B
 
 // Works inline as a function argument
-func abs(int n) { return n < 0 ? 0 - n : n; }
-print(abs(0 - 42));                  // 42`}
+func magnitude(int n) { return n < 0 ? 0 - n : n; }
+print(magnitude(0 - 42));            // 42`;
+
+<TulparPlayground
+	title="Ternary"
+	code={example2}
 />
 
 It binds looser than every other operator (including `&&` / `||`), so
@@ -53,22 +57,22 @@ It binds looser than every other operator (including `&&` / `||`), so
 
 ## While Loop
 
-<TulparPlayground
-	title="While Loop"
-	code={String.raw`int i = 0;
+export const example3 = String.raw`int i = 0;
 while (i < 10) {
     print(i);
     i++;
-}`}
+}`;
+
+<TulparPlayground
+	title="While Loop"
+	code={example3}
 />
 
 ## For Loop
 
 Tulpar supports both C-style for loops and for-each loops:
 
-<TulparPlayground
-	title="For Loops"
-	code={String.raw`// C-style for loop
+export const example4 = String.raw`// C-style for loop
 for (int i = 0; i < 10; i++) {
     print("i =", i);
 }
@@ -76,8 +80,33 @@ for (int i = 0; i < 10; i++) {
 // For-each with range
 for (i in range(10)) {
     print("i =", i);
-}`}
+}`;
+
+<TulparPlayground
+	title="For Loops"
+	code={example4}
 />
+
+`for (x in array)` walks the elements of an array:
+
+```tulpar
+str[] names = ["Ada", "Linus"];
+for (n in names) {
+    print(n);
+}
+```
+
+## Break and continue
+
+`break` leaves the innermost loop; `continue` skips to its next round:
+
+```tulpar
+for (int i = 0; i < 10; i++) {
+    if (i == 2) { continue; }   // skip 2
+    if (i == 5) { break; }      // stop at 5
+    print(i);                   // 0 1 3 4
+}
+```
 
 ## Match Expressions
 
@@ -86,9 +115,7 @@ for (i in range(10)) {
 is `pattern => body`; `_` is the catch-all wildcard. Arms support single
 literals, `|`-alternatives, and inclusive `lo .. hi` ranges.
 
-<TulparPlayground
-	title="Match as an expression"
-	code={String.raw`func grade(int score) {
+export const example5 = String.raw`func grade(int score) {
     return match score {
         90 => "A",
         80 => "B",
@@ -98,15 +125,17 @@ literals, `|`-alternatives, and inclusive `lo .. hi` ranges.
 }
 
 print(grade(90));   // A
-print(grade(55));   // F  (no literal matched, fell through to _)`}
+print(grade(55));   // F  (no literal matched, fell through to _)`;
+
+<TulparPlayground
+	title="Match as an expression"
+	code={example5}
 />
 
 Patterns can match a set of values or a range. The subject is evaluated once,
 and the first matching arm wins:
 
-<TulparPlayground
-	title="Alternatives and ranges"
-	code={String.raw`func bucket(int n) {
+export const example6 = String.raw`func bucket(int n) {
     return match n {
         0          => "zero",
         1 | 2 | 3  => "small",
@@ -117,23 +146,66 @@ and the first matching arm wins:
 
 print(bucket(2));    // small
 print(bucket(15));   // teens
-print(bucket(99));   // big`}
+print(bucket(99));   // big`;
+
+<TulparPlayground
+	title="Alternatives and ranges"
+	code={example6}
 />
 
 `match` also works in statement position with block arms, and the subject may
 be any expression (int, string, or bool):
 
-<TulparPlayground
-	title="Statement-position match"
-	code={String.raw`str cmd = "stop";
+export const example7 = String.raw`str cmd = "stop";
 match cmd {
     "go"   => { print("moving"); },
     "stop" => { print("halted"); },
     _      => { print("idle"); }
-}`}
+}`;
+
+<TulparPlayground
+	title="Statement-position match"
+	code={example7}
 />
 
-:::note
-v1 patterns match scalar values (int / string / bool). Struct/array
-destructuring patterns are planned for a later release.
-:::
+## Destructuring patterns
+
+An arm can also take a struct, array or object apart. Inside such a
+pattern a literal must match, a bare name **binds** the value, and `_`
+ignores it:
+
+```tulpar
+struct Point { int x; int y; }
+
+func where(Point p): str {
+    return match p {
+        Point{x: 0, y: 0} => "origin",
+        Point{x: 0, y}    => "on the y axis at " + toString(y),
+        Point{x, y: 0}    => "on the x axis at " + toString(x),
+        _                 => "somewhere else"
+    };
+}
+
+Point b = { x: 0, y: 5 };
+print(where(b));                  // on the y axis at 5
+
+func describe(int[] xs): str {
+    return match xs {
+        []              => "empty",
+        [one]           => "one: " + toString(one),
+        [first, ..rest] => "first " + toString(first) + ", " + toString(length(rest)) + " more"
+    };
+}
+print(describe([1, 2, 3]));       // first 1, 2 more
+
+json user = {"name": "Ada", "role": "admin"};
+print(match user {
+    {role: "admin", name} => name + " is an admin",
+    {name}                => name,
+    _                     => "?"
+});                               // Ada is an admin
+```
+
+`..rest` collects the remaining array elements. An object pattern
+`{name}` matches when the key is present. Enum members (`Screen.MENU`)
+work as patterns too — see [Enums, Tuples & Generics](/guide/enums-generics/).

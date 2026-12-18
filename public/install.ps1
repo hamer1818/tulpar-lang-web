@@ -10,9 +10,9 @@
 #      TulparLang Release public key is already in your keyring, verifies
 #      the manifest's detached signature (SHA256SUMS.txt.asc) too. Skipped
 #      silently otherwise — SHA-256 verification is unaffected.
-#   4. Downloads tulpar-windows-x64.exe + libtulpar_runtime-windows-x64.a +
-#      the three MinGW runtime DLLs (libwinpthread-1.dll, zlib1.dll,
-#      libzstd.dll) into %LOCALAPPDATA%\Programs\Tulpar\.
+#   4. Downloads tulpar-windows-x64.exe + libtulpar_runtime-windows-x64.a
+#      into %LOCALAPPDATA%\Programs\Tulpar\. tulpar.exe is fully static
+#      (UCRT64, OpenSSL/zlib/zstd linked in), so no DLLs are needed.
 #   5. Adds that directory to the user-level PATH (no admin required).
 #
 # Re-running this script upgrades the installed tulpar to the latest release.
@@ -43,25 +43,12 @@ try {
 $Repo            = 'hamer1818/TulparLang'
 $AssetName       = 'tulpar-windows-x64.exe'
 $RuntimeAssetName = 'libtulpar_runtime-windows-x64.a'
-# Non-system DLLs Tulpar's Windows binary loads at startup. Tulpar's
-# Inno Setup installer bundles the same set; the one-line `iwr | iex`
-# path used to skip them, so users who installed this way hit
-# STATUS_DLL_NOT_FOUND on a fresh box. Listed by the filename Windows
-# expects at runtime (loaded from tulpar.exe's own directory before
-# walking PATH).
-#   * libwinpthread-1.dll, zlib1.dll, libzstd.dll — MinGW + LLVM
-#     transitive deps (PR #52, PR #54).
-#   * libssl-3-x64.dll, libcrypto-3-x64.dll — OpenSSL 3, linked into
-#     tulpar.exe so `tulpar update`, `tulpar pkg install`, and
-#     `http_client` can talk HTTPS. Discovered missing on a fresh
-#     Win10 box where the binary refused to start at all.
-$DllNames        = @(
-    'libwinpthread-1.dll',
-    'zlib1.dll',
-    'libzstd.dll',
-    'libssl-3-x64.dll',
-    'libcrypto-3-x64.dll'
-)
+# No DLLs: since 2026-11-22 tulpar.exe is fully static (UCRT64 build,
+# OpenSSL / zlib / zstd / MinGW runtime linked in), and the release CI
+# fails if it imports any non-system DLL. Releases still publish the old
+# DLL names (libwinpthread-1, zlib1, libzstd, libssl-3-x64,
+# libcrypto-3-x64) only as transition copies for older `tulpar update`
+# clients; the new binary never loads them, so we don't download them.
 $InstallDir      = Join-Path $env:LOCALAPPDATA 'Programs\Tulpar'
 $BinaryPath      = Join-Path $InstallDir 'tulpar.exe'
 # AOT (`tulpar build` and the default `tulpar file.tpr` pipeline) links
@@ -196,15 +183,9 @@ $asset = $release.assets | Where-Object { $_.name -eq $AssetName } | Select-Obje
 if (-not $asset) {
     throw "Release '$tag' icinde '$AssetName' bulunamadi."
 }
-# Runtime archive is shipped from v2.1.0.x onwards. Older tags don't
-# have it — leave $runtimeAsset null and skip the runtime install in
-# that case (only `tulpar build` / AOT will be unavailable then).
+# Runtime archive is shipped from v2.1.0.x onwards. Without it no program
+# can be linked (there is no VM); leave $runtimeAsset null and warn.
 $runtimeAsset = $release.assets | Where-Object { $_.name -eq $RuntimeAssetName } | Select-Object -First 1
-$dllAssets = @{}
-foreach ($n in $DllNames) {
-    $a = $release.assets | Where-Object { $_.name -eq $n } | Select-Object -First 1
-    if ($a) { $dllAssets[$n] = $a }
-}
 $sumsAsset = $release.assets | Where-Object { $_.name -eq 'SHA256SUMS.txt' } | Select-Object -First 1
 Write-Note "Son surum: $tag"
 
@@ -385,38 +366,16 @@ if ($runtimeAsset) {
     $stagedRt = Join-Path $staging $runtimeAsset.name
     Download-Verified -Url $runtimeAsset.browser_download_url -DestPath $stagedRt -AssetName $runtimeAsset.name
 } else {
-    Write-Warn "Runtime kutuphanesi bu surumde yok; sadece VM modu kullanilabilir."
+    Write-Warn "Runtime kutuphanesi bu surumde yok; programlar derlenip calistirilamaz."
     $stagedRt = $null
 }
 
-$stagedDlls = @{}
-$missingDlls = @()
-foreach ($n in $DllNames) {
-    if ($dllAssets.ContainsKey($n)) {
-        Write-Step "DLL indiriliyor: $n"
-        $stagedDlls[$n] = Join-Path $staging $n
-        Download-Verified -Url $dllAssets[$n].browser_download_url -DestPath $stagedDlls[$n] -AssetName $n
-    } else {
-        $missingDlls += $n
-    }
-}
-if ($missingDlls.Count -gt 0) {
-    Write-Warn "Bu surumde bazi DLL'ler yok: $($missingDlls -join ', ')"
-    Write-Note "Eski bir release'den kurum yapiyorsunuz; daha yeni bir release'e gecmek icin tekrar deneyin."
-}
-
 # 4. Place verified files into the install dir. Order: tulpar.exe first
-#    (so a failure here aborts before we touch the runtime archive); DLLs
-#    next; runtime archive last (it's not load-locked, fast to swap).
+#    (so a failure here aborts before we touch the runtime archive);
+#    runtime archive last (it's not load-locked, fast to swap).
 Write-Step "Yerlestiriliyor: $InstallDir"
 Install-FileAtomic -SrcPath $stagedBin -DestPath $BinaryPath -LoadLocked $true
 Write-Note "  + tulpar.exe"
-foreach ($n in $DllNames) {
-    if ($stagedDlls.ContainsKey($n)) {
-        Install-FileAtomic -SrcPath $stagedDlls[$n] -DestPath (Join-Path $InstallDir $n) -LoadLocked $true
-        Write-Note "  + $n"
-    }
-}
 if ($stagedRt) {
     Install-FileAtomic -SrcPath $stagedRt -DestPath $RuntimePath -LoadLocked $false
     Write-Note "  + libtulpar_runtime.a"
@@ -512,6 +471,15 @@ if ($verifyEnabled) {
     } else {
         Write-Note "Tum indirmeler SHA256SUMS.txt ile dogrulandi."
     }
+}
+# Programs are linked with clang++ (or $env:TULPAR_CC), which the Windows
+# release does not ship. Say so now rather than on the first `tulpar x.tpr`.
+if (-not $env:TULPAR_CC -and -not (Get-Command clang++ -ErrorAction SilentlyContinue)) {
+    Write-Host ""
+    Write-Warn "clang++ bulunamadi: programlari derlemek (tulpar dosya.tpr, tulpar build) icin gerekli."
+    Write-Note "MSYS2 UCRT64 kabugunda: pacman -S mingw-w64-ucrt-x86_64-clang"
+    Write-Note "Sonra ucrt64\bin klasorunu PATH'e ekleyin (MINGW64 degil, UCRT64)."
+    Write-Note "fmt, typecheck, pkg ve --lsp clang++ olmadan da calisir."
 }
 Show-TulparArt
 Write-Host ""

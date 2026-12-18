@@ -1,0 +1,310 @@
+/* Yazıt Yolu — the game page. Same palette as the site: the night steppe,
+   firuze for what is alive, kökboya for the main action, aspir for what has
+   been read. The stage (3D road) takes the room; the lesson panel sits on
+   the right, or below it on narrow screens. */
+
+:root {
+	--yz-night: #0e1a33;
+	--yz-deep: #0a1530;
+	--yz-ink: #050c1e;
+	--yz-line: #24375f;
+	--yz-text: #f3ecdd;
+	--yz-body: #c2c9d9;
+	--yz-muted: #8d99b6;
+	--yz-firuze: #4cc9b8;
+	--yz-kokboya: #b8392a;
+	--yz-kokboya-deep: #9e2f22;
+	--yz-aspir: #e3a83b;
+	--yz-aspir-text: #edc06a;
+	--yz-display: 'Big Shoulders Display', 'Arial Narrow', sans-serif;
+	--yz-sans: 'IBM Plex Sans', system-ui, sans-serif;
+	--yz-mono: 'JetBrains Mono', ui-monospace, monospace;
+	--yz-rune: 'Noto Sans Old Turkic', sans-serif;
+	color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--yz-night); color: var(--yz-body); }
+body { font: 400 1rem/1.6 var(--yz-sans); -webkit-font-smoothing: antialiased; }
+a { color: var(--yz-firuze); }
+:focus-visible { outline: 2px solid var(--yz-firuze); outline-offset: 2px; }
+code { font-family: var(--yz-mono); font-size: 0.88em; }
+
+/* --- Frame --------------------------------------------------------------- */
+
+.yz-app {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) min(480px, 42vw);
+	grid-template-rows: auto minmax(0, 1fr);
+	height: 100svh;
+}
+.yz-top {
+	grid-column: 1 / -1;
+	display: flex;
+	align-items: center;
+	gap: 1rem;
+	padding: 0.7rem 1.2rem;
+	border-bottom: 1px solid var(--yz-line);
+	background: var(--yz-deep);
+}
+.yz-brand {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	color: var(--yz-text);
+	font-weight: 600;
+	text-decoration: none;
+}
+.yz-name {
+	font: 800 1.35rem/1 var(--yz-display);
+	color: var(--yz-text);
+	padding-left: 1rem;
+	border-left: 1px solid var(--yz-line);
+}
+.yz-lang { margin-left: auto; color: var(--yz-body); font-size: 0.92rem; }
+
+/* --- Stage --------------------------------------------------------------- */
+
+.yz-stage {
+	position: relative;
+	overflow: hidden;
+	min-height: 0;
+	background: radial-gradient(120% 90% at 30% 10%, #1f3160 0%, #0e1a33 55%, #070d1f 100%);
+}
+.yz-canvas { display: block; width: 100%; height: 100%; }
+.yz-loading {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	margin: 0;
+	font: 700 1.6rem var(--yz-display);
+	color: var(--yz-muted);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.4s ease;
+}
+.is-loading .yz-loading { opacity: 1; }
+
+/* The inscription read out beneath the stone. */
+.yz-reading {
+	position: absolute;
+	left: 50%;
+	bottom: 1.6rem;
+	transform: translateX(-50%);
+	width: min(92%, 36rem);
+	text-align: center;
+	pointer-events: none;
+	text-shadow: 0 2px 14px rgba(5, 12, 30, 0.9);
+	transition: opacity 0.5s ease;
+}
+.yz-reading p { margin: 0; }
+.yz-reading__runes {
+	font: 400 1.5rem/1.5 var(--yz-rune);
+	color: color-mix(in srgb, var(--yz-firuze) 80%, transparent);
+	letter-spacing: 0.08em;
+}
+.yz-reading__latin {
+	min-height: 1.1em;
+	font: 800 clamp(1.9rem, 3.4vw, 2.7rem)/1.1 var(--yz-display);
+	color: var(--yz-text);
+}
+.yz-reading__hint { margin-top: 0.3rem !important; color: var(--yz-muted); font-size: 0.92rem; }
+.yz-reading.is-read .yz-reading__runes { color: color-mix(in srgb, var(--yz-aspir) 75%, transparent); }
+.is-loading .yz-reading,
+.is-travelling .yz-reading { opacity: 0; }
+
+/* Without the 3D road, the stage is a flat stone with the inscription. */
+.is-flat .yz-canvas { display: none; }
+.is-flat .yz-reading {
+	top: 50%;
+	bottom: auto;
+	transform: translate(-50%, -50%);
+	width: min(84%, 24rem);
+	padding: 2.4rem 1.6rem 2rem;
+	border-radius: 48% 48% 10px 10px / 16% 16% 10px 10px;
+	background: linear-gradient(180deg, #5d616a, #3e424b 70%, #34373f);
+	box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 30px 60px rgba(0, 0, 0, 0.45);
+	text-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
+}
+.is-flat .yz-reading__runes { font-size: 1.9rem; color: #2a2c31; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.12); }
+.is-flat .yz-reading.is-read .yz-reading__runes { color: var(--yz-aspir); }
+.is-flat .yz-reading__hint { color: #d7dae2; }
+
+/* --- Panel --------------------------------------------------------------- */
+
+.yz-panel {
+	position: relative;
+	overflow-y: auto;
+	padding: 1.4rem 1.6rem 2.4rem;
+	background: var(--yz-deep);
+	border-left: 1px solid var(--yz-line);
+}
+/* A kilim band across the top of the panel, as on the landing page. */
+.yz-panel::before {
+	content: '';
+	position: absolute;
+	inset: 0 0 auto;
+	height: 6px;
+	background:
+		repeating-linear-gradient(90deg, var(--yz-kokboya) 0 14px, var(--yz-aspir) 14px 20px, var(--yz-firuze) 20px 26px, var(--yz-aspir) 26px 32px);
+	opacity: 0.85;
+}
+
+/* The diamonds shrink to fit however many stones the road has; the gap keeps
+   the turned squares' tips just meeting, like a chain. */
+.yz-stones { container-type: inline-size; }
+.yz-stones ol {
+	/* n stones, n - 1 gaps and both tips: about 1.42n stone widths */
+	--yz-stone: min(2.15rem, 100cqi / (var(--yz-count, 8) * 1.42 + 0.3));
+	display: flex;
+	gap: calc(var(--yz-stone) * 0.42);
+	margin: 0.4rem 0 1.6rem;
+	padding: 0 0 0 calc(var(--yz-stone) * 0.21);
+	list-style: none;
+}
+.yz-stone {
+	display: grid;
+	place-items: center;
+	width: var(--yz-stone);
+	height: var(--yz-stone);
+	padding: 0;
+	border: 1.5px solid var(--yz-firuze);
+	border-radius: 3px;
+	background: transparent;
+	color: var(--yz-firuze);
+	font: 700 calc(var(--yz-stone) * 0.44) var(--yz-mono);
+	transform: rotate(45deg);
+	cursor: pointer;
+	transition: background-color 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+}
+.yz-stone > * { transform: rotate(-45deg); }
+.yz-stone:disabled { border-color: var(--yz-line); color: var(--yz-muted); cursor: not-allowed; }
+.yz-stone.is-solved { background: var(--yz-aspir); border-color: var(--yz-aspir); color: var(--yz-ink); }
+.yz-stone.is-current { box-shadow: 0 0 0 4px color-mix(in srgb, var(--yz-firuze) 25%, transparent); }
+.yz-stone.is-current:not(.is-solved) { background: var(--yz-firuze); color: var(--yz-ink); }
+
+.yz-count { margin: 0; color: var(--yz-muted); font-size: 0.9rem; }
+.yz-lesson h1,
+.yz-finale h2 {
+	margin: 0.1rem 0 0.8rem;
+	font: 800 clamp(2.2rem, 3.2vw, 2.8rem)/1 var(--yz-display);
+	color: var(--yz-text);
+}
+.yz-body p { margin: 0 0 0.75rem; max-width: 62ch; }
+.yz-body code,
+.yz-task code,
+.yz-feedback code {
+	padding: 0.08em 0.35em;
+	border-radius: 4px;
+	background: rgba(76, 201, 184, 0.1);
+	color: #8fe3d6;
+}
+
+.yz-taskbox {
+	margin: 1.2rem 0 1rem;
+	padding: 0.8rem 1rem;
+	border-left: 3px solid var(--yz-aspir);
+	background: rgba(227, 168, 59, 0.07);
+}
+.yz-taskbox h2 { margin: 0 0 0.2rem; font: 700 1.15rem var(--yz-display); color: var(--yz-aspir-text); }
+.yz-task { margin: 0; color: var(--yz-text); }
+
+/* Editor: a transparent textarea over its highlighted copy. */
+.yz-editor {
+	position: relative;
+	border: 1px solid var(--yz-line);
+	border-radius: 8px;
+	background: var(--yz-ink);
+	font: 0.9rem/1.65 var(--yz-mono);
+	tab-size: 4;
+}
+.yz-editor:focus-within { border-color: var(--yz-firuze); }
+.yz-editor pre,
+.yz-editor textarea {
+	margin: 0;
+	padding: 0.85rem 1rem;
+	font: inherit;
+	letter-spacing: 0;
+	white-space: pre;
+	overflow: auto;
+	tab-size: 4;
+}
+.yz-editor pre { position: absolute; inset: 0; color: var(--yz-body); pointer-events: none; scrollbar-width: none; }
+.yz-editor pre::-webkit-scrollbar { display: none; }
+.yz-editor code { font-size: 1em; }
+.yz-editor textarea {
+	position: relative;
+	display: block;
+	width: 100%;
+	resize: none;
+	border: 0;
+	outline: 0;
+	background: transparent;
+	color: transparent;
+	caret-color: var(--yz-text);
+}
+.yz-editor textarea::selection { background: rgba(76, 201, 184, 0.28); color: transparent; }
+.yz-editor .kw { color: #5fd4c3; }
+.yz-editor .str { color: #e8b04a; }
+.yz-editor .fn { color: var(--yz-text); }
+.yz-editor .num { color: #ee8b76; }
+.yz-editor .cm { color: #6f7fa3; font-style: italic; }
+
+.yz-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; margin-top: 0.9rem; }
+.yz-btn {
+	display: inline-flex;
+	align-items: center;
+	padding: 0.6rem 1.15rem;
+	border: 1px solid transparent;
+	border-radius: 6px;
+	font: 600 0.95rem/1.2 var(--yz-sans);
+	text-decoration: none;
+	cursor: pointer;
+	transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+.yz-btn--run { background: var(--yz-kokboya); color: #fbeee6; }
+.yz-btn--run:hover { background: var(--yz-kokboya-deep); }
+.yz-btn--run:disabled { opacity: 0.7; cursor: progress; }
+.yz-btn--quiet { background: transparent; border-color: var(--yz-line); color: var(--yz-body); }
+.yz-btn--quiet:hover { border-color: var(--yz-muted); color: var(--yz-text); }
+.yz-keys { color: var(--yz-muted); font-size: 0.84rem; }
+
+.yz-feedback { min-height: 1.6em; margin: 1rem 0 0.5rem; }
+.yz-feedback.is-ok { color: var(--yz-aspir-text); font-weight: 600; }
+.yz-feedback.is-off { color: var(--yz-text); }
+.yz-expected { display: block; margin-top: 0.5rem; }
+.yz-expected b { display: block; color: var(--yz-muted); font-weight: 500; font-size: 0.85rem; }
+.yz-expected code { display: block; padding: 0.5rem 0.7rem; white-space: pre; }
+
+.yz-output {
+	margin: 0;
+	padding: 0.75rem 1rem;
+	border-radius: 8px;
+	background: var(--yz-ink);
+	border: 1px solid var(--yz-line);
+	font: 0.88rem/1.6 var(--yz-mono);
+	color: var(--yz-body);
+	white-space: pre-wrap;
+	max-height: 14rem;
+	overflow: auto;
+}
+.yz-output.is-error { color: #ee8b76; border-color: color-mix(in srgb, #ee8b76 40%, var(--yz-line)); }
+
+.yz-after { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 1.2rem; }
+.yz-after[hidden] { display: none; }
+.yz-doc { font-size: 0.92rem; }
+.yz-finale p { max-width: 58ch; }
+/* Focused by script so screen readers land on it; not a control. */
+.yz-finale h2:focus { outline: none; }
+
+/* --- Narrow screens: stage above, panel below, the page scrolls ---------- */
+
+@media (max-width: 860px) {
+	.yz-app { grid-template-columns: 1fr; grid-template-rows: auto 46svh auto; height: auto; min-height: 100svh; }
+	.yz-panel { overflow: visible; border-left: 0; border-top: 1px solid var(--yz-line); padding: 1.3rem 1.1rem 2.4rem; }
+	.yz-reading { bottom: 0.9rem; }
+	.yz-reading__runes { font-size: 1.15rem; }
+	.yz-keys { display: none; }
+	.yz-name { font-size: 1.15rem; padding-left: 0.8rem; }
+}

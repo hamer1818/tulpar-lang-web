@@ -1,53 +1,119 @@
 ---
 title: Yerleşik Fonksiyonlar
-description: Tulpar'daki temel yerleşik fonksiyonlar.
+description: Tulpar'ın yerleşik fonksiyonları — giriş/çıkış, dönüşüm, tip denetimi, tarih, regex, dosya, kriptografi, süreç, terminal, bellek ve thread'ler.
 ---
 
 ## Giriş/Çıkış (I/O)
 
 | Fonksiyon | Açıklama | Örnek |
 |-----------|-------------|---------|
-| `print(...)` | Konsola değer yazdırır | `print("Merhaba");` |
-| `input(msg)` | Kullanıcıdan metin girişi alır | `str ad = input("Adınız: ");` |
-| `inputInt(msg)` | Kullanıcıdan tam sayı girişi alır | `int yas = inputInt("Yaşınız: ");` |
-| `inputFloat(msg)` | Kullanıcıdan ondalıklı sayı girişi alır | `float boy = inputFloat("Boyunuz: ");` |
+| `print(...)` | Konsola değer yazdırır | `print("Merhaba", x, y);` |
+| `input(mesaj)` | Kullanıcıdan metin girişi alır | `str ad = input("Adınız: ");` |
+| `input_int(mesaj)` | Kullanıcıdan tam sayı girişi alır | `int yas = input_int("Yaşınız: ");` |
+| `input_float(mesaj)` | Kullanıcıdan ondalıklı sayı girişi alır | `float boy = input_float("Boyunuz: ");` |
 
 ## Tip Dönüşümü
 
 | Fonksiyon | Açıklama | Örnek |
 |-----------|-------------|---------|
-| `toInt(val)` | Değeri tam sayıya dönüştürür | `int x = toInt("42");` |
-| `toFloat(val)` | Değeri ondalıklı sayıya dönüştürür | `float y = toFloat("3.14");` |
-| `toString(val)` | Değeri metne dönüştürür | `str s = toString(100);` |
-| `toBool(val)` | Değeri mantıksal değere dönüştürür | `bool b = toBool(1);` |
+| `toInt(deger)` | Tam sayıya çevirir | `int x = toInt("123");` |
+| `toFloat(deger)` | Ondalıklı sayıya çevirir | `float y = toFloat("3.14");` |
+| `toString(deger)` | Metne çevirir | `str s = toString(42);` |
+| `toBool(deger)` | Mantıksal değere çevirir | `bool b = toBool(1);` |
+| `to_struct(deger, "Ad")` | Denetimli `json` → struct; eksik ya da yanlış tipli alanda hata fırlatır, fazla alanları yok sayar | `Kullanici k = to_struct(govde, "Kullanici");` |
+
+`toInt("abc")` sonucu `0`'dır; `toBool(0)` ve `toBool("")` `false` verir.
+
+## Tip denetimi
+
+| Fonksiyon | Açıklama | Örnek |
+|-----------|-------------|---------|
+| `typeof(v)` | Tip adı: `"int"`, `"float"`, `"string"`, `"bool"`, `"array"`, … | `typeof("s") // "string"` |
+| `isInt(v)` / `isFloat(v)` / `isString(v)` / `isBool(v)` | Temel tip denetimleri | `isInt("1") // false` |
+| `isArray(v)` / `isObject(v)` | Dizi mi, JSON nesnesi mi? | `isObject({"a": 1}) // true` |
 
 ## Dizi İşlemleri
 
 | Fonksiyon | Açıklama | Örnek |
 |-----------|-------------|---------|
-| `length(arr)` | Dizinin uzunluğunu döndürür | `int len = length(arr);` |
-| `push(arr, val)` | Diziye eleman ekler | `push(arr, 10);` |
-| `pop(arr)` | Diziden son elemanı çıkarır ve döndürür | `int val = pop(arr);` |
-| `range(n)` | 0'dan n-1'e kadar sayı dizisi oluşturur | `array r = range(5);` |
+| `length(dizi)` | Dizi/nesne uzunluğu | `int n = length(dizi);` |
+| `push(dizi, deger)` | Sona eleman ekler | `push(dizi, 10);` |
+| `pop(dizi)` | Son elemanı çıkarıp döndürür | `int x = pop(dizi);` |
+| `range(n)` | Tam sayı aralığı | `for (i in range(10)) {...}` |
+| `keys(nesne)` | Nesne anahtarları (ekleme sırasıyla) | `array k = keys({"a": 1, "b": 2});` |
+| `array_fill(n, deger)` | Hepsi `deger` olan `n` elemanlı dizi | `int[] z = array_fill(3, 0);` |
+
+Diğer dizi ve JSON fonksiyonları (`contains`, `indexOf`, `remove_at`,
+`join`, …) [Diziler ve JSON](/tr/guide/arrays-json/) sayfasında.
+
+## Tarih ve saat
+
+| Fonksiyon | Açıklama | Örnek |
+|-----------|-------------|---------|
+| `now_iso8601()` | Şu anki UTC zamanı, ISO 8601 | `str simdi = now_iso8601();` |
+| `format_iso8601(sn)` | Unix saniyesi → `YYYY-MM-DDTHH:MM:SSZ` | `str s = format_iso8601(0);` |
+| `parse_iso8601(s)` | ISO 8601 → Unix saniyesi (hata durumunda -1) | `int t = parse_iso8601(simdi);` |
+| `weekday(sn)` | Haftanın günü (0=Pazar … 6=Cumartesi) | `int g = weekday(timestamp());` |
+| `date_add_seconds(t, d)` | `t`'ye `d` saniye ekler | `int t2 = date_add_seconds(t, 3600);` |
+| `timestamp()` | Şu anki Unix zamanı (saniye) | `int simdi = timestamp();` |
+| `time_ms()` | Şu anki Unix zamanı (milisaniye) | `int ms = time_ms();` |
+| `clock_ms()` | Program başından beri geçen monoton milisaniye (ondalıklı) | `float t = clock_ms();` |
+| `rfc3339(t)` | Unix saniyesi ya da SQLite zaman damgası → UTC RFC 3339 (çözülemezse `""`) | `rfc3339(0) // "1970-01-01T00:00:00Z"` |
+| `sleep(ms)` | `ms` milisaniye bekler | `sleep(100);` |
+
+Ayrıntılar için [Tarih & Zaman](/tr/stdlib/datetime/) sayfasına bakın.
+
+## Regex
+
+`std::regex` üzerinden POSIX/ECMAScript sözdizimi.
+
+| Fonksiyon | Açıklama | Örnek |
+|-----------|-------------|---------|
+| `regex_match(desen, s)` | `s` desene tamamen uyuyorsa 1 | `int ok = regex_match("[0-9]+", "42");` |
+| `regex_search(desen, s)` | `s`'nin bir parçası uyuyorsa 1 | `int var = regex_search("\\d+", "x42y");` |
+| `regex_capture(desen, s)` | `[tamamı, g1, g2, ...]` ya da `[]` | `array g = regex_capture("(\\w+)=(\\w+)", "a=b");` |
+| `regex_replace(desen, s, r)` | Bütün eşleşmeleri değiştirir; `$1` vb. | `regex_replace("\\d", "x1y2", "_") // "x_y_"` |
+
+## Dosyalar
+
+| Fonksiyon | Açıklama | Örnek |
+|-----------|-------------|---------|
+| `read_file(yol)` | Dosyanın tamamını okur | `str s = read_file("veri.txt");` |
+| `write_file(yol, veri)` | Dosyayı sıfırlayıp yazar | `write_file("cikti.txt", govde);` |
+| `append_file(yol, veri)` | Sonuna ekler | `append_file("log.txt", satir);` |
+| `file_exists(yol)` | Var mı? | `bool var_mi = file_exists("x");` |
+| `file_glob(desen)` | Kabuk tarzı `*` `?` eşleştirme | `array d = file_glob("./*.tpr");` |
+| `make_dirs(yol)` | Dizini üst dizinleriyle oluşturur (`mkdir -p`) | `make_dirs("cikti/loglar");` |
+
+Diğer dosya fonksiyonları [Dosya İşlemleri](/tr/stdlib/file-io/) sayfasında.
 
 ## Kriptografi & güvenlik
 
-Ağaç-içi (in-tree) SHA-256 üzerine kurulu — OpenSSL bağımlılığı yok,
-runtime'ın çalıştığı her yerde mevcut.
+Ağaç-içi (in-tree) uygulamalar — OpenSSL bağımlılığı yok, runtime'ın
+çalıştığı her yerde mevcut.
 
 | Fonksiyon | Açıklama | Örnek |
 |-----------|----------|-------|
-| `sha256(s)` | 64 karakter küçük-harf hex özet | `str h = sha256(body);` |
-| `hmac_sha256(key, msg)` | Anahtarlı MAC (RFC 2104), 64 karakter hex | `str sig = hmac_sha256(secret, data);` |
+| `sha256(s)` | 64 karakter küçük-harf hex özet | `str h = sha256(govde);` |
+| `hmac_sha256(anahtar, mesaj)` | Anahtarlı MAC (RFC 2104), 64 karakter hex | `str imza = hmac_sha256(gizli, veri);` |
 | `password_hash(pw)` | PBKDF2-HMAC-SHA256, kendini tanımlayan | `str h = password_hash(pw);` |
-| `password_verify(pw, stored)` | `password_hash`'e karşı sabit-zamanlı doğrulama | `bool ok = password_verify(pw, h);` |
-| `secure_token(n)` | CSPRNG base62 string, `n` karakter | `str t = secure_token(48);` |
-| `base64_encode(s)` / `base64_decode(s)` | Standart base64 (bayt-güvenli) | `str b = base64_encode(raw);` |
+| `password_verify(pw, kayitli)` | `password_hash`'e karşı sabit-zamanlı doğrulama | `bool ok = password_verify(pw, h);` |
+| `secure_token(n)` | CSPRNG base62 metin, `n` karakter | `str t = secure_token(48);` |
+| `base64_encode(s)` / `base64_decode(s)` | Standart base64 (bayt-güvenli) | `str b = base64_encode(ham);` |
+| `bcrypt_hash(pw, maliyet)` | bcrypt (`$2b$`) özeti; maliyet 4–31, `0` = 10; 72 bayttan uzun parola hatadır | `str h = bcrypt_hash(pw, 12);` |
+| `bcrypt_verify(pw, ozet)` | `$2a$`/`$2b$`/`$2y$` özetini sabit zamanda doğrular; bozuk özet `false` verir | `bool ok = bcrypt_verify(pw, h);` |
+| `bcrypt_cost(ozet)` | bcrypt özetinin maliyeti (bozuksa `0`) — daha yüksek maliyetle yeniden özetlemek için | `int m = bcrypt_cost(h);` |
+| `sha1_hex(s)` / `sha1(s)` | 40 karakter hex / 20 ham bayt SHA-1 — yalnız eski protokoller için | `str h = sha1_hex("abc");` |
+| `uuid_v4()` | Rastgele (CSPRNG) RFC 4122 sürüm 4 UUID | `str kimlik = uuid_v4();` |
+| `hex_decode(s)` | Onaltılık → bayt (geçersizse `""`) | `hex_decode("414243") // "ABC"` |
+| `gzip_compress(s)` | gzip (RFC 1952) akışı, bayt-güvenli, zlib gerekmez | `str z = gzip_compress(govde);` |
 
 Rehber:
 
-- **Şifreler** → `password_hash` / `password_verify`. Asla çıplak
-  `sha256(pw)` saklama (tuzsuz, hızlı brute-force).
+- **Şifreler** → `password_hash` / `password_verify`; özetleri başka
+  sistemler de okuyacaksa `bcrypt_hash` / `bcrypt_verify` (Go, PHP ve
+  OpenBSD ile uyumlu). Asla çıplak `sha256(pw)` saklama (tuzsuz, hızlı
+  brute-force).
 - **Oturum / API token'ları, tuzlar** → `secure_token` (`randint` değil —
   o kriptografik güvenli değil).
 - **İmzalama / kimlik doğrulama** (imzalı çerez, webhook imzası, JWT
@@ -55,7 +121,8 @@ Rehber:
   yeniden hesaplayıp karşılaştırarak doğrula.
 
 `hmac_sha256`, [`wings_jwt`](/tr/ecosystem/package-manager/) paketinin
-HS256 oturum token'ları üretip doğrulamak için kullandığı yapı taşıdır:
+HS256 oturum token'ları üretip doğrulamak için kullandığı yapı taşıdır
+(`tulpar pkg add wings_jwt` ile kurulur):
 
 ```tulpar
 import "wings_jwt" as jwt;
@@ -63,3 +130,92 @@ import "wings_jwt" as jwt;
 str token = jwt.sign_ttl({"sub": "42", "role": "admin"}, SECRET, 3600);
 json v = jwt.verify(token, SECRET);   // {"ok":1,"claims":{…}} | {"ok":0,"error":…}
 ```
+
+## CSV
+
+| Fonksiyon | Açıklama | Örnek |
+|-----------|-------------|---------|
+| `csv_parse(s)` | RFC 4180 → satır dizisi | `array satirlar = csv_parse(metin);` |
+| `csv_emit(satirlar)` | Satır dizisi → CSV metni | `str s = csv_emit(satirlar);` |
+
+## Süreç / ortam
+
+| Fonksiyon | Açıklama | Örnek |
+|-----------|-------------|---------|
+| `env(ad)` | Ortam değişkeni (tanımsızsa boş) | `str dbg = env("DEBUG");` |
+| `exit(kod)` | Verilen durum koduyla çıkar | `exit(1);` |
+| `sys_run(komut)` | Kabuk komutu çalıştırır; çıktısı akar; çıkış kodunu döndürür | `int rc = sys_run("git status");` |
+| `sys_lang()` | İşletim sistemi arayüz dili, ISO 639 kodu (`"tr"`, `"en"`, …); bilinmiyorsa `""` | `str dil = sys_lang();` |
+| `shutdown_requested()` | SIGTERM/SIGINT geldiyse `true`; ilk çağrı işleyiciyi kurar, ikinci sinyal süreci hemen bitirir | `while (!shutdown_requested()) { … }` |
+
+## Terminal
+
+Tam ekran terminal programları (menüler, panolar, oyunlar) için:
+
+| Fonksiyon | Açıklama |
+|-----------|-------------|
+| `read_key()` | Enter ve yankı olmadan tek tuş: `"up"`, `"down"`, `"left"`, `"right"`, `"enter"`, `"esc"`, `"space"`, `"tab"`, `"backspace"` ya da karakterin kendisi |
+| `read_key_timeout(ms)` | `read_key` gibi, ama `ms` milisaniye sonra `""` döner — hareketli ekranlar için |
+| `term_width()` / `term_height()` | Terminal boyutu, sütun / satır (bilinmiyorsa 80 / 24) |
+| `screen_open()` | Alternatif ekrana geçer, imleci gizler, ekranı temizler |
+| `screen_render(kare)` | Bütün bir kareyi (sıradan bir metin) titremeden tek seferde çizer |
+| `screen_close()` | Normal ekrana döner |
+
+Sütun hizalamak için [Metin Fonksiyonları](/tr/stdlib/string/)
+sayfasındaki `display_width` / `fit_width`'i kullanın.
+
+## Bellek
+
+| Fonksiyon | Açıklama | Örnek |
+|-----------|-------------|---------|
+| `arena_save()` | Bir kontrol noktası açar | `int wm = arena_save();` |
+| `arena_drop(wm)` | `wm`'den beri oluşturulan her şeyi bırakır ve kontrol noktasını kapatır | `arena_drop(wm);` |
+| `arena_restore(wm)` | Aynısı, ama kontrol noktasını açık tutar | `arena_restore(wm);` |
+| `persist(v)` | `v`'nin kontrol noktasından sağ çıkan kalıcı kopyası | `str r = persist(s);` |
+| `mem_stats()` | `json` olarak bellek sayaçları (`arena_used`, `heap_in_use`, …) | `print(mem_stats());` |
+
+Wings bunu her istek için yapar; uzun süre çalışan sunucuların belleği
+büyümez. Model ve kuralları için [Bellek](/tr/guide/memory/) sayfasına
+bakın.
+
+## Thread'ler
+
+| Fonksiyon | Açıklama | Örnek |
+|-----------|-------------|---------|
+| `thread_create(fn, arg)` | Thread başlatır; kimliğini döndürür | `int t = thread_create(isci, x);` |
+| `thread_join(id)` | Thread'in bitmesini bekler | `thread_join(t);` |
+| `thread_detach(id)` | Ayırır (bitince kendini temizler) | `thread_detach(t);` |
+| `mutex_create()` | Mutex oluşturur | `int m = mutex_create();` |
+| `mutex_lock(m)` | Kilidi alır | `mutex_lock(m);` |
+| `mutex_unlock(m)` | Kilidi bırakır | `mutex_unlock(m);` |
+| `mutex_destroy(m)` | Mutex'i serbest bırakır | `mutex_destroy(m);` |
+| `atomic_load` / `atomic_store` / `atomic_add` / `atomic_sub` / `atomic_xchg` / `atomic_cas` | Bir `int` global üzerinde kilitsiz işlemler | `atomic_add(sayac, 1);` |
+
+Örnekler ve bellek sıraları için [Eşzamanlılık](/tr/guide/concurrency/)
+sayfasına bakın.
+
+## Paylaşılan sözlük
+
+Her thread'in (ve her `listen_pool` işçisinin) gördüğü, süreç çapında,
+kilitli bir anahtar-değer deposu — hız sınırı, tekilleştirme ve küçük
+önbellekler için. Değerler metin olarak saklanır; `ttl` saniyedir, `0`
+ya da daha küçüğü süresiz demektir.
+
+| Fonksiyon | Açıklama | Örnek |
+|-----------|-------------|---------|
+| `shared_set(anahtar, deger, ttl)` | Yazar | `shared_set("k", "v", 0);` |
+| `shared_get(anahtar)` | Okur; yoksa ya da süresi dolduysa `""` | `str v = shared_get("k");` |
+| `shared_has(anahtar)` / `shared_del(anahtar)` | Var mı? / siler (bir şey sildiyse `true`) | `shared_del("k");` |
+| `shared_add(anahtar, deger, ttl)` | Yalnız yoksa yazar; yazdıysa `true` | `if (shared_add(ip, "1", 43200)) { … }` |
+| `shared_incr(anahtar, ttl)` | Atomik `+1`; yeni anahtar `ttl` ile `1`'den başlar (sabit pencere) | `int n = shared_incr("istek:" + ip, 60);` |
+| `shared_ttl(anahtar)` | Kalan saniye; `-1` süresiz, `-2` yok | `int kalan = shared_ttl(k);` |
+
+## Async
+
+`async` / `await`, `gather`, `with_timeout` ve `cancel`
+[Async / Await](/tr/guide/async/) sayfasında.
+
+## HTTP
+
+`http_*` yerleşikleri ayrıca [HTTP Sunucusu (Wings)](/tr/ecosystem/http-server/)
+ve [HTTP İstemcisi](/tr/ecosystem/http-client/) sayfalarında anlatılır.

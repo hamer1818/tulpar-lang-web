@@ -1,121 +1,136 @@
 ---
 title: ORM (lib/orm)
-description: Active-Record style helpers over the embedded SQLite. orm_open / define_model / orm_create / orm_find / orm_all / orm_where / orm_update / orm_delete.
+description: Active-Record style models over the embedded SQLite — database, model, create, find, all, where, first, count, update, save, remove — with every value bound as a parameter.
 ---
 
-`lib/orm.tpr` is a tiny Active-Record style mini-ORM that turns
-verbose `db_execute` / `db_query` calls into something that reads
-like the rest of your code.
+`import "orm";` is a small Active-Record style layer over the built-in
+[SQLite functions](/stdlib/database/). A model is an ordinary `json`
+handle, and its operations are called with a dot (`Note.find(1)` is the
+same call as `find(Note, 1)`).
 
 ```tulpar
 import "orm";
 
-orm_open("app.db");
-
-define_model("users", {
-    "id":   "INTEGER PRIMARY KEY AUTOINCREMENT",
-    "name": "TEXT NOT NULL",
-    "age":  "INTEGER"
+database("app.db");
+json Note = model("notes", {
+    "id":    "pk",
+    "title": "str!",
+    "done":  "bool"
 });
 
-int id = orm_create("users", {"name": "Hamza", "age": 23});
-json u = orm_find("users", id);
-print(u["name"]);  // "Hamza"
+int id = Note.create({"title": "buy milk"});
+Note.create({"title": "write docs", "done": true});
 
-orm_update("users", id, {"age": 24});
-array adults = orm_where("users", "age >= 18");
-orm_delete("users", id);
+print(Note.find(id));                       // {"id": 1, "title": "buy milk", "done": false}
+print(Note.count());                        // 2
+print(Note.where("done = ?", [0]));         // [{"id": 1, ...}]
 
-orm_close();
+Note.update(id, {"done": true});
+Note.remove(id);
 ```
 
-## Model definition
+## Models
 
-`define_model(table, columns)` registers a table + creates it on disk
-with `CREATE TABLE IF NOT EXISTS`. The `columns` map preserves insertion
-order so the generated DDL matches what you typed:
+`database(path)` opens a SQLite file (`":memory:"` for tests) and makes it
+the connection for the `model` calls that follow. `model(table, schema)`
+creates the table if it does not exist and returns the model handle —
+store it in a global.
+
+Schema types:
+
+| Type | SQL column |
+|------|-----------|
+| `"pk"` | `INTEGER PRIMARY KEY AUTOINCREMENT` |
+| `"int"` / `"int!"` | `INTEGER` / `INTEGER NOT NULL` |
+| `"float"` / `"float!"` | `REAL` / `REAL NOT NULL` |
+| `"str"` / `"str!"` | `TEXT` / `TEXT NOT NULL` |
+| `"bool"` | `INTEGER NOT NULL DEFAULT 0` — read back as `true` / `false` |
+| anything else | passed through as raw SQL, e.g. `"TEXT UNIQUE"` |
+
+The same short types are used by Wings' `body_schema`, so a request body
+and a table can share one vocabulary.
+
+## Operations
+
+| Call | Returns |
+|------|---------|
+| `M.create(attrs)` | Id of the new row. Keys not in the schema are dropped, so a request body can be passed as is; `0`, `""` and `false` are written. |
+| `M.find(id)` | The row, or `{}` when not found. |
+| `M.all(opts?)` | Every row. `opts`: `{"order": "id DESC", "limit": 20}`. |
+| `M.where(cond, params, opts?)` | Rows matching `cond` — write `?` for values and pass them in `params`. |
+| `M.first(cond, params)` | The first matching row, or `{}`. |
+| `M.count()` | Number of rows. |
+| `M.update(id, attrs)` | `1` if something was written, `0` if `attrs` had no schema columns. |
+| `M.save(obj)` | Upsert: updates when `obj` has an `id` that exists, otherwise creates. Returns the fresh row. |
+| `M.remove(id)` | `1`. |
+| `M.raw(where_sql)` | Rows matching a raw SQL condition — **never** put user input in it. |
+
+Every value the ORM writes or compares goes to SQLite as a bound
+parameter. `raw` is the only escape hatch.
 
 ```tulpar
-define_model("posts", {
-    "id":         "INTEGER PRIMARY KEY AUTOINCREMENT",
-    "user_id":    "INTEGER NOT NULL",
-    "title":      "TEXT NOT NULL",
-    "body":       "TEXT",
-    "created_at": "TEXT DEFAULT (datetime('now'))"
-});
+import "orm";
+
+database(":memory:");
+json Note = model("notes", {"id": "pk", "title": "str!", "done": "bool"});
+Note.create({"title": "a"});
+Note.create({"title": "b", "done": true});
+
+print(Note.all({"order": "id DESC", "limit": 1}));   // [{"id": 2, "title": "b", "done": true}]
+print(Note.first("title = ?", ["a"]));              // {"id": 1, "title": "a", "done": false}
+
+json row = Note.save({"id": 1, "title": "a2"});     // update
+json fresh = Note.save({"title": "c"});             // create
+print(row["title"], fresh["id"]);                    // a2 3
 ```
 
-The values are SQL type clauses passed verbatim — anything SQLite
-accepts in a `CREATE TABLE` column position works (`INTEGER`, `TEXT`,
-`REAL`, `BLOB`, `PRIMARY KEY`, `NOT NULL`, `DEFAULT (...)`, `REFERENCES
-other(id)`, …).
-
-## CRUD reference
-
-| Function                                   | Returns          | Notes                                              |
-| ------------------------------------------ | ---------------- | -------------------------------------------------- |
-| `orm_open(path)`                           | `int` handle     | `:memory:` works for tests.                        |
-| `orm_close()`                              | —                |                                                    |
-| `define_model(table, columns)`             | —                | Idempotent (uses `CREATE TABLE IF NOT EXISTS`).    |
-| `orm_create(table, attrs)`                 | `int` last id    | Truthy values only — pass `0` / `""` outside the dict. |
-| `orm_find(table, id)`                      | `json` row or `{}` |                                                  |
-| `orm_all(table)`                           | `array<json>`    | Full table dump.                                    |
-| `orm_where(table, where_sql)`              | `array<json>`    | `where_sql` is a raw fragment — sanitise input!    |
-| `orm_update(table, id, attrs)`             | `int` 1/0        | Only changes columns present in `attrs`.            |
-| `orm_delete(table, id)`                    | `int` 1          |                                                    |
-
-## SQL escaping
-
-Identifier and value escaping are both built in:
-
-- Idents go through `_orm_quote_ident` (`"col"` with `"` doubled).
-- Values go through `_orm_quote_value` — every value is rendered as a
-  single-quoted string with `'` doubled. SQLite coerces string ↔ numeric
-  on `INSERT` for typed columns, so you don't need separate `int` /
-  `float` paths.
-
-This is "safe by default" for the create / find / all / update / delete
-paths. The `orm_where(table, where_sql)` helper does **not** escape its
-SQL fragment — that's the explicit escape hatch for queries you want to
-build by hand. Sanitise user input before passing it through.
-
 ## Wings + ORM example
-
-A four-route REST API in 30 lines:
 
 ```tulpar
 import "wings";
 import "orm";
 
-orm_open("app.db");
-define_model("posts", {
-    "id":    "INTEGER PRIMARY KEY AUTOINCREMENT",
-    "title": "TEXT NOT NULL",
-    "body":  "TEXT"
-});
+database("app.db");
+json Post = model("posts", {"id": "pk", "title": "str!", "body": "str"});
 
-func list_posts()   { return orm_all("posts"); }
-func show_post()    { return orm_find("posts", toInt(_request["params"]["id"])); }
-func create_post()  {
-    int id = orm_create("posts", _request["body"]);
-    return orm_find("posts", id);
-}
-func delete_post()  {
-    orm_delete("posts", toInt(_request["params"]["id"]));
+func list_posts()  { return Post.all({"order": "id DESC"}); }
+func show_post()   { return Post.find(toInt(_request["params"]["id"])); }
+func create_post() { return Post.save(_request["json"]); }
+func delete_post() {
+    Post.remove(toInt(_request["params"]["id"]));
     return {"ok": 1};
 }
 
-get("/posts",      "list_posts");
-get("/posts/:id",  "show_post");
-post("/posts",     "create_post");
-del("/posts/:id",  "delete_post");
+get("/posts",     "list_posts");
+get("/posts/:id", "show_post");
+post("/posts",    "create_post");
+del("/posts/:id", "delete_post");
 
 listen_async(8080);
 ```
 
-## Roadmap
+`_request["json"]` is the parsed request body; the raw text is in
+`_request["body"]`.
 
-- Typed query builder (`Posts.where("user_id", "=", 1).limit(10)`).
+## The older API
+
+The first ORM API still works and now writes `0` / `""` values too:
+
+| Function | Returns |
+|----------|---------|
+| `orm_open(path)` / `orm_close()` | Open / close the default database |
+| `define_model(table, columns)` | Creates the table; column values are raw SQL clauses |
+| `orm_create(table, attrs)` | Id of the new row |
+| `orm_find(table, id)` | The row or `{}` |
+| `orm_all(table)` | Every row |
+| `orm_where(table, where_sql)` | Rows matching a **raw** SQL condition — sanitise input |
+| `orm_update(table, id, attrs)` | `1` / `0` |
+| `orm_delete(table, id)` | `1` |
+
+Prefer the model API in new code: `orm_where` takes a raw SQL fragment,
+while `M.where` binds every value.
+
+## Not yet
+
+- Relations and eager-loading joins.
 - Migrations / schema versioning.
-- Eager-load joins (`orm_with("posts", "user")`).
-- Prepared statement reuse — currently every call rebuilds the SQL.

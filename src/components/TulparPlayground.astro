@@ -1,4 +1,17 @@
 ---
+/**
+ * In MDX, pass multi-line code through an `export const`, not inline:
+ *
+ *   export const example1 = String.raw`if (x) {
+ *       print(x);
+ *   }`;
+ *
+ *   <TulparPlayground title="..." code={example1} />
+ *
+ * MDX strips up to two leading spaces from every line of a JSX expression,
+ * so code written inline in `code={...}` loses its indentation. ESM blocks
+ * keep their text as written.
+ */
 export interface Props {
 	/** Başlangıç Tulpar kodu */
 	code: string;

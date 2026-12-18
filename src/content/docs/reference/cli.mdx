@@ -1,6 +1,6 @@
 ---
 title: CLI Reference
-description: Every tulpar command and flag — run, build, fmt, pkg, lsp, version, update, help.
+description: Every tulpar command, flag and environment variable — run, build, targets, fmt, typecheck, analyze, doc, bindgen, pkg, cache, lsp, debug, update.
 ---
 
 The `tulpar` binary bundles the compiler, runtime, package manager,
@@ -14,10 +14,12 @@ Started](/intro/getting-started/) guide is a friendlier introduction.
 tulpar <source.tpr>          # AOT compile + run (native speed)
 ```
 
-`tulpar` is **AOT-only** (since v3.0.0): it runs the LLVM pipeline
-(LLVM → native binary → exec) and there is no other execution path. An
-AOT failure (parse, codegen, or a missing clang / runtime archive) is a
-hard error — so "it ran" always means the native binary ran.
+`tulpar` is **AOT-only** (since v3.0.0): it type-checks the program, runs
+the LLVM pipeline (LLVM → native binary → exec) and there is no other
+execution path. An AOT failure (parse, codegen, or a missing clang /
+runtime archive) is a hard error — so "it ran" always means the native
+binary ran. Arguments after the source file are passed to the program,
+and the program's exit status becomes `tulpar`'s.
 
 :::note[Removed in v3.0.0]
 The bytecode **VM** and the **REPL** were removed; Tulpar follows the
@@ -33,16 +35,43 @@ tulpar build <source.tpr> [output_name]
 ```
 
 Same as the default run path, but **keeps the produced binary** at
-`output_name` (or `<source>` without `.tpr` if omitted). Subsequent
-`tulpar build` calls skip recompilation if the output is newer than
-the source and the driver. Set `TULPAR_AOT_NOCACHE=1` to force a
-rebuild.
+`output_name` (or `<source>` without `.tpr` if omitted).
+
+### The compile cache
+
+Both `tulpar file.tpr` and `tulpar build` skip compilation when nothing
+that affects the output changed. The cache is **content-addressed**: its
+key covers the program and every module it imports, the compiler and
+runtime versions, the target and the relevant `TULPAR_*` settings — not
+file timestamps. Compiled programs live in `~/.cache/tulpar`
+(`TULPAR_CACHE_DIR` overrides it), capped at 512 MB with least-recently-used
+eviction (`TULPAR_CACHE_MAX_MB`).
+
+```bash
+tulpar cache info     # location, size, state
+tulpar cache clean    # empty it
+tulpar cache dir      # print the directory
+```
+
+Set `TULPAR_AOT_NOCACHE=1` to bypass the cache for one run.
 
 ```bash
 tulpar build hello.tpr           # produces ./hello (./hello.exe on Windows)
 tulpar build hello.tpr myapp     # produces ./myapp
 TULPAR_AOT_NOCACHE=1 tulpar build hello.tpr   # always recompile
 ```
+
+### Other targets
+
+```bash
+tulpar build --target=web game.tpr out     # WebAssembly + HTML page
+tulpar build --target=android app.tpr out  # Android app (NativeActivity)
+tulpar build --apk app.tpr                 # signed APK in one command
+tulpar build --aab app.tpr                 # Play Store app bundle
+```
+
+See [Build Targets (Web & Android)](/ecosystem/targets/) for the
+toolchains each needs and the `tulpar.toml` settings.
 
 ## Formatter
 
@@ -52,14 +81,35 @@ tulpar fmt <source.tpr>
 
 Re-emits the source with normalised indentation and operator spacing.
 Idempotent (running it twice produces the same output as once). No
-config file — the rules are baked in.
+config file — the rules are baked in. `--write` rewrites the file in
+place.
+
+## Analysis and documentation tools
+
+```bash
+tulpar typecheck app.tpr        # static type check only; exit 1 on issues
+tulpar analyze app.tpr          # allocation report (@no_alloc rule) + fast-path hints
+tulpar doc app.tpr              # Markdown reference from doc comments
+tulpar --profile app.tpr        # run with a per-function time / calls / arena report
+tulpar bindgen lib.h --lib demo -o demo.json   # extension manifest from a C header
+```
+
+See [Tooling](/ecosystem/tooling/#other-built-in-tools) and
+[Native Extensions](/ecosystem/native-extensions/).
 
 ## Package manager
 
 ```bash
 tulpar pkg init                  # create a new tulpar.toml in the cwd
 tulpar pkg add <name>            # add a dependency
+tulpar pkg remove <name>         # drop a dependency
 tulpar pkg install               # install everything in tulpar.toml
+tulpar pkg install --update      # re-resolve and refresh the lock file
+tulpar pkg list                  # show installed packages
+tulpar pkg search [text]         # search the registry
+tulpar pkg info <name>           # package details
+tulpar pkg publish               # publish (--registry, --token, --dry-run, --sign)
+tulpar pkg keygen / sign / verify   # package signing keys and signatures
 ```
 
 See the [Package Manager](/ecosystem/package-manager/) page for the
@@ -75,9 +125,18 @@ Speaks LSP over stdio — wire it into your editor (VS Code extension,
 Vim/Neovim LSP client, etc.) and it owns stdin/stdout for the JSON-RPC
 transport. Don't run it manually except for testing.
 
-Capabilities: completion, hover, diagnostics, go-to-definition,
-"did-you-mean" suggestions for typos. See [Tooling — LSP / Formatter
-/ VS Code](/ecosystem/tooling/).
+Capabilities: completion, hover, signature help, diagnostics,
+go-to-definition, references, rename, "did-you-mean" suggestions for
+typos. See [Tooling — LSP / Formatter / VS Code](/ecosystem/tooling/).
+
+## Debugger
+
+```bash
+tulpar debug <source.tpr>
+```
+
+A Debug Adapter Protocol server for editors (experimental). See
+[Debugger](/ecosystem/debugger/).
 
 ## Version & update
 
@@ -85,6 +144,7 @@ Capabilities: completion, hover, diagnostics, go-to-definition,
 tulpar version          # or: tulpar --version, tulpar -v
 tulpar update           # download & install the latest release
 tulpar update --check   # only report whether an update is available
+tulpar update --android # also install the Android kit
 ```
 
 `tulpar update` shells out to the platform's installer script
@@ -94,7 +154,9 @@ rename-then-replace dance because Windows can't overwrite a running
 `.exe` directly.
 
 `--check` is non-destructive — it queries GitHub for the latest tag,
-prints the comparison, and exits.
+prints the comparison, and exits. If the Android kit
+(`tulpar-android-kit.tar.gz`) is already installed next to `tulpar`,
+every update refreshes it too; `--android` installs it the first time.
 
 ## Help
 
@@ -117,7 +179,12 @@ else on the command line is the program and its arguments.
 | `--build` | Emit a standalone binary instead of compile-and-run (same as the `build` subcommand) |
 | `--debug` / `-g` | Forward `-g` to the `clang++` link so debug sections survive into the binary |
 | `--no-typecheck` | Skip the `[typecheck]` pre-pass for this run |
-| `--strict` | Promote type-checker warnings to hard errors |
+| `--strict` | Promote type-checker warnings to hard errors (`strict = true` in `tulpar.toml` makes it permanent) |
+| `--ext <dir>` | Load a [native extension](/ecosystem/native-extensions/) (repeatable) |
+| `--profile` | Instrumented run: per-function time, calls and arena usage |
+| `--sanitize=address` / `--asan` | `build` only: instrument the generated code with AddressSanitizer (native target) |
+| `--target=web` / `--target=android` | Cross-compile — see [Build Targets](/ecosystem/targets/) |
+| `--apk` / `--aab` | Android: signed APK / Play Store app bundle |
 | `--vm` / `--run` | **Ignored with a warning** — Tulpar is AOT-only, there is no VM |
 | `--repl` / `-i` | **Removed** — prints a notice and exits (no interpreter) |
 
@@ -143,11 +210,27 @@ noted.
 
 | Variable | Effect |
 |----------|--------|
-| `TULPAR_AOT_NOCACHE=1` | Force `tulpar build` to recompile even if the output is up-to-date |
+| `TULPAR_AOT_NOCACHE=1` | Bypass the compile cache for this run / build |
+| `TULPAR_CACHE_DIR=path` | Compile cache location (default `~/.cache/tulpar`) |
+| `TULPAR_CACHE_MAX_MB=N` | Compile cache size cap (default 512) |
+| `TULPAR_CACHE_RAPOR=1` | Print every cache hit/miss decision (`=2` also prints the key) |
+| `TULPAR_AOT_OPT=0…3` | LLVM optimisation level (default 3) |
 | `TULPAR_AOT_TIME=1` | Print a per-phase wallclock breakdown of the AOT pipeline |
 | `TULPAR_AOT_EMIT_LL=1` | Also emit the LLVM `.ll` IR alongside the object file |
-| `TULPAR_AOT_LINK_FLAGS=…` | Extra flags forwarded to the final `clang++` link (e.g. `-fsanitize=address` to leak-check against an ASan-built runtime) |
+| `TULPAR_AOT_BOLUM=N` / `TULPAR_AOT_ISCI=N` | Split code generation into N parallel partitions / cap the worker threads |
+| `TULPAR_AOT_LINK_FLAGS=…` | Extra flags forwarded to the final `clang++` link |
+| `TULPAR_CC=cmd` | Link driver to use instead of `clang++` (e.g. `clang++-18`, `ccache clang++`) |
+| `TULPAR_LD=lld\|mold\|bfd` | Force a particular linker |
+| `TULPAR_CRT_DENETIMI=0` | Windows: skip the check that `clang++` is the UCRT64 one |
 | `TULPAR_RUNTIME_DIR=path` | Extra directory to search for `libtulpar_runtime.a` |
+| `TULPAR_EXT_PATH=dir1:dir2` | Extra [native extension](/ecosystem/native-extensions/) directories (`;`-separated on Windows) |
+
+#### Runtime
+
+| Variable | Effect |
+|----------|--------|
+| `TULPAR_PROFILE_OUT=file` | With `--profile`: write folded stacks for flame-graph tools |
+| `TULPAR_ARENA_ZEHIR=1` | Poison rewound arena memory so use-after-rewind bugs show up (testing) — see [Memory](/guide/memory/) |
 
 #### Async / HTTP runtime
 
@@ -155,8 +238,17 @@ noted.
 |----------|--------|
 | `TULPAR_HTTP_POOL=N` | Worker-pool size for the [async HTTP client](/ecosystem/http-client/) (default 4) |
 | `TULPAR_HTTP_MAX_BODY=bytes` | Max inbound HTTP request body for Wings servers (default 16 MiB) |
-| `TULPAR_HTTP_QUIET=1` | Silence HTTP client request logging |
+| `TULPAR_HTTP_QUIET=1` | Silence the Wings per-request access log |
 | `TULPAR_WINGS_HOST=127.0.0.1` | Bind host for Wings listeners — loopback avoids LAN firewall prompts |
+| `TULPAR_WINGS_WORKERS=N` | Number of event loops for `listen_evented` |
+
+#### Web & Android targets
+
+| Variable | Effect |
+|----------|--------|
+| `TULPAR_WEB_ASSETS=dir` / `TULPAR_ANDROID_ASSETS=dir` | Directory embedded in the web build's virtual file system / the Android app's assets |
+| `TULPAR_ANDROID_NDK=path` / `TULPAR_ANDROID_SDK=path` | Android NDK / SDK location |
+| `TULPAR_ANDROID_DEBUGGABLE=1` | Mark the Android app debuggable |
 
 #### TLS
 
@@ -179,5 +271,6 @@ noted.
 | Code | Meaning |
 |------|---------|
 | 0 | Success |
-| 1 | Source-level failure (parse / codegen / runtime error) |
-| 2 | CLI usage error (unknown flag, bad combination) |
+| *n* | When running a program: the program's own exit status (`exit(n)`) |
+| 1 | Missing source file, parse / type / codegen error, or an uncaught exception |
+| 2 | A native extension could not be loaded |

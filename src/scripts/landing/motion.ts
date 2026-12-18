@@ -1,8 +1,8 @@
-// Landing page choreography. One deliberate moment per section, all driven
-// by GSAP: entrance + typing in the hero, then each section plays once when
-// it scrolls into view. Interaction-only effects (copy button, keyword
-// twins, card spotlight, static hero matrix) also run for reduced-motion
-// visitors; everything that moves things around is gated on `.tlp-anim`.
+// Landing page choreography, driven by GSAP. The hero carries the one big
+// moment: the code types in, then its keywords turn into the other language
+// in place. Each section below plays once when it scrolls into view.
+// Interaction (copy buttons, the keyword switch) also works for
+// reduced-motion visitors; everything that moves is gated on `.tlp-anim`.
 
 import {
 	EASE,
@@ -13,88 +13,43 @@ import {
 	motionEnabled,
 	onEnter,
 	scrollProgress,
-	spotlight,
 	typeLines,
 	watchReducedMotion,
 } from '../motion/core';
-import { signalGrid } from '../motion/signal-grid';
+import { keywordSwitch, type KeywordSwitch } from './keyword-switch';
+import { runeIntro } from '../runes/intro';
 
 /* --- Hero --------------------------------------------------------------- */
 
-function typePanel(panel: Element) {
-	const tl = gsap.timeline();
-	typeLines([...panel.querySelectorAll('.tlp-window__code .ln')], tl);
-	tl.add(() => panel.classList.add('is-typing-cmd'), '+=0.15');
-	typeLines([...panel.querySelectorAll('.tlp-window__term .ln')], tl);
-	tl.add(() => {
-		panel.classList.remove('is-typing-cmd');
-		panel.classList.add('is-typed');
-	});
-	return tl;
-}
-
-function heroTimeline(hero: Element) {
+/**
+ * The hero settles in while the screen reads in runes; once the runes have
+ * decoded (`readable`), the program types in and then switches language.
+ */
+function heroTimeline(hero: Element, kw: KeywordSwitch | null, readable: Promise<void>) {
 	const q = gsap.utils.selector(hero);
-	const reveal = { autoAlpha: 1, y: 0, duration: 0.7, ease: EASE };
+	const reveal = { autoAlpha: 1, y: 0, duration: 0.8, ease: EASE };
 	const tl = gsap.timeline({ defaults: { overwrite: 'auto' } });
+	const code = gsap.timeline({ paused: true });
 
-	tl.fromTo(q('.tlp-hero__badge'), { autoAlpha: 0, y: 12 }, reveal)
-		.fromTo(q('.tlp-hero__title'), { autoAlpha: 0, y: 28 }, reveal, '<0.08')
-		.fromTo(q('.tlp-hero__title span'), { autoAlpha: 0, y: 18 }, reveal, '<0.12')
-		.fromTo(q('.tlp-hero__lead'), { autoAlpha: 0, y: 16 }, reveal, '<0.12')
-		.fromTo(q('.tlp-hero__actions > *'), { autoAlpha: 0, y: 12 }, { ...reveal, stagger: 0.06 }, '<0.1')
-		.fromTo(
-			q('.tlp-window'),
-			{ autoAlpha: 0, y: 40, scale: 0.96, rotationX: 8, transformPerspective: 1100 },
-			{ ...reveal, scale: 1, rotationX: 0, duration: 1 },
-			0.2,
-		)
-		.addLabel('type', 0.75)
-		// One light sweep across the gradient half of the headline.
-		.fromTo(
-			q('.tlp-hero__title span'),
-			{ backgroundPosition: '140% 0%, 0% 0%' },
-			{ backgroundPosition: '-40% 0%, 0% 0%', duration: 1.3, ease: 'power2.inOut' },
-			'type+=0.1',
-		);
-
-	const panel = hero.querySelector('.tlp-window__panel.is-active');
-	if (panel) tl.add(typePanel(panel), 'type');
-
-	tl.fromTo(q('.tlp-hero__stats'), { autoAlpha: 0, y: 12 }, reveal, 'type+=0.2');
-	q('.tlp-hero__stat b').forEach((b) => tl.add(countUp(b, 1.6), 'type+=0.3'));
+	tl.fromTo(q('.tlp-hero__runes'), { autoAlpha: 0, x: 40 }, { autoAlpha: 1, x: 0, duration: 1.8, ease: 'power2.out' }, 0)
+		.fromTo(q('.tlp-hero__title'), { autoAlpha: 0, y: 34 }, reveal, 0.1)
+		.fromTo(q('.tlp-hero__lead'), { autoAlpha: 0, y: 16 }, reveal, '<0.15')
+		.fromTo(q('.tlp-install, .tlp-install__note'), { autoAlpha: 0, y: 12 }, reveal, '<0.1')
+		.fromTo(q('.tlp-hero__actions > *'), { autoAlpha: 0, y: 10 }, { ...reveal, stagger: 0.06 }, '<0.08')
+		.fromTo(q('.tlp-kw'), { autoAlpha: 0, y: 30 }, { ...reveal, duration: 1 }, 0.3);
+	typeLines(q('.tlp-kw__code .ln'), code);
+	// The moment: the same program, now in the other language.
+	if (kw) {
+		const other = kw.current === 'en' ? 'tr' : 'en';
+		code.add(() => kw.set(other, true), '+=0.7');
+		kw.onTouch(() => {
+			// The visitor took over: no auto-switch.
+			tl.progress(1);
+			code.progress(1);
+		});
+	}
+	readable.then(() => code.play());
 	return tl;
-}
-
-function bindTabTyping(hero: Element, heroTl: gsap.core.Timeline) {
-	const typed = new WeakSet<Element>();
-	const active = hero.querySelector('.tlp-window__panel.is-active');
-	if (active) typed.add(active);
-	hero.querySelector('[data-codetabs]')?.addEventListener('tlp:tabchange', (e) => {
-		const panel = (e as CustomEvent<{ panel: Element }>).detail.panel;
-		heroTl.progress(1); // the visitor took over: finish the intro instantly
-		if (typed.has(panel)) return;
-		typed.add(panel);
-		typePanel(panel);
-	});
-}
-
-/** The code window leans toward the pointer (fine pointers only). */
-function heroTilt(hero: Element) {
-	const preview = hero.querySelector<HTMLElement>('.tlp-hero__preview');
-	if (!preview || !matchMedia('(hover: hover) and (pointer: fine)').matches) return;
-	gsap.set(preview, { transformPerspective: 1100 });
-	const rx = gsap.quickTo(preview, 'rotationX', { duration: 0.7, ease: 'power3' });
-	const ry = gsap.quickTo(preview, 'rotationY', { duration: 0.7, ease: 'power3' });
-	preview.addEventListener('pointermove', (e) => {
-		const r = preview.getBoundingClientRect();
-		ry(((e.clientX - r.left) / r.width - 0.5) * 8);
-		rx(-((e.clientY - r.top) / r.height - 0.5) * 8);
-	});
-	preview.addEventListener('pointerleave', () => {
-		rx(0);
-		ry(0);
-	});
 }
 
 /* --- Sections ----------------------------------------------------------- */
@@ -102,13 +57,11 @@ function heroTilt(hero: Element) {
 function sectionHead(head: Element) {
 	const q = gsap.utils.selector(head);
 	const tl = gsap.timeline({ defaults: { ease: EASE } });
-	tl.fromTo(q('.tlp-eyebrow'), { autoAlpha: 0, x: -10 }, { autoAlpha: 1, x: 0, duration: 0.5 })
-		.fromTo(
-			q('h2'),
-			{ autoAlpha: 0, y: 26, clipPath: 'inset(0 0 100% 0)' },
-			{ autoAlpha: 1, y: 0, clipPath: 'inset(0 0 0% 0)', duration: 0.8, clearProps: 'clipPath' },
-			'<0.05',
-		);
+	tl.fromTo(
+		q('h2'),
+		{ autoAlpha: 0, y: 26, clipPath: 'inset(0 0 100% 0)' },
+		{ autoAlpha: 1, y: 0, clipPath: 'inset(0 0 0% 0)', duration: 0.8, clearProps: 'clipPath' },
+	);
 	if (q('p').length) tl.fromTo(q('p'), { autoAlpha: 0, y: 14 }, { autoAlpha: 1, y: 0, duration: 0.6 }, '<0.2');
 	onEnter(head, tl, 'top 85%');
 }
@@ -212,23 +165,6 @@ function bentoMotion(grid: Element) {
 	onEnter(grid, tl, 'top 75%');
 }
 
-function bilingualMotion(root: Element) {
-	const panes = [...root.querySelectorAll('.tlp-bilingual__pane')];
-	const tl = gsap.timeline();
-	tl.fromTo(panes, { autoAlpha: 0, y: 30 }, { autoAlpha: 1, y: 0, duration: 0.7, ease: EASE, stagger: 0.12 });
-	// Both files type in lock-step: same program, two keyword sets.
-	panes.forEach((pane) => tl.add(typeLines([...pane.querySelectorAll('.ln')], gsap.timeline(), 0.011), 0.35));
-	const [a, b] = panes.map((p) => [...p.querySelectorAll('.kw')]);
-	const t0 = tl.duration() + 0.2;
-	a?.forEach((kw, i) => {
-		const twin = b?.[i];
-		if (!twin) return;
-		tl.add(() => [kw, twin].forEach((k) => k.classList.add('is-paired')), t0 + i * 0.28);
-		tl.add(() => [kw, twin].forEach((k) => k.classList.remove('is-paired')), t0 + i * 0.28 + 0.45);
-	});
-	onEnter(root, tl);
-}
-
 function playgroundMotion(frame: Element) {
 	const tl = gsap.timeline();
 	tl.fromTo(frame, { autoAlpha: 0, y: 36, scale: 0.97 }, { autoAlpha: 1, y: 0, scale: 1, duration: 0.8, ease: EASE });
@@ -290,21 +226,6 @@ function copyButtons(root: Element) {
 	});
 }
 
-/** Hover a keyword in one pane → its counterpart in the other lights up. */
-function keywordTwins(root: Element) {
-	const [a, b] = [...root.querySelectorAll('.tlp-bilingual__pane')].map((p) => [...p.querySelectorAll('.kw')]);
-	if (!a || !b) return;
-	const pair = (list: Element[], other: Element[]) =>
-		list.forEach((kw, i) => {
-			const twin = other[i];
-			if (!twin) return;
-			kw.addEventListener('pointerenter', () => [kw, twin].forEach((k) => k.classList.add('is-paired')));
-			kw.addEventListener('pointerleave', () => [kw, twin].forEach((k) => k.classList.remove('is-paired')));
-		});
-	pair(a, b);
-	pair(b, a);
-}
-
 /** The vertical (narrow-layout) rail spans first node → last node; CSS can't know that height. */
 function measureRail(pipe: HTMLElement) {
 	const nodes = pipe.querySelectorAll<HTMLElement>('.tlp-pipe__node');
@@ -328,29 +249,31 @@ export function boot() {
 
 	$$('[data-pipe]').forEach(measureRail);
 	copyButtons(landing);
-	$$('[data-bilingual]').forEach(keywordTwins);
-	$$('[data-bento]').forEach((grid) => spotlight(grid, [...grid.querySelectorAll<HTMLElement>('.tlp-bento__item')]));
+	const switchRoot = landing.querySelector<HTMLElement>('[data-keyword-switch]');
+	const kw = switchRoot ? keywordSwitch(switchRoot, motion) : null;
 	const hero = landing.querySelector<HTMLElement>('.tlp-hero');
-	if (hero) signalGrid(hero, hero.querySelector('.tlp-hero__canvas'), motion);
 	if (!motion) return;
 	markBooted();
 
 	if (hero) {
-		const tl = heroTimeline(hero);
-		bindTabTyping(hero, tl);
-		heroTilt(hero);
-		if (import.meta.env.DEV) {
-			// Seek harness for screenshot checks: /?tlp-t=1.2 freezes the hero at 1.2s.
-			const t = new URLSearchParams(location.search).get('tlp-t');
-			if (t !== null) tl.pause(parseFloat(t));
-		}
+		// The page may still be hidden while the rune intro gets ready: start
+		// the entrance when it can be seen.
+		const intro = runeIntro();
+		intro.ready.then(() => {
+			if (!motionEnabled()) return; // reduced motion switched on meanwhile
+			const tl = heroTimeline(hero, kw, intro.done);
+			if (import.meta.env.DEV) {
+				// Seek harness for screenshot checks: /?tlp-t=1.2 freezes the hero at 1.2s.
+				const t = new URLSearchParams(location.search).get('tlp-t');
+				if (t !== null) tl.pause().seek(parseFloat(t), false);
+			}
+		});
 	}
 	$$('.tlp-section__head').forEach(sectionHead);
 	$$('[data-pipe]').forEach(pipelineMotion);
 	$$('.tlp-bench').forEach(benchMotion);
 	$$('.tlp-compare').forEach(compareMotion);
 	$$('[data-bento]').forEach(bentoMotion);
-	$$('[data-bilingual]').forEach(bilingualMotion);
 	$$('.tlp-try').forEach(playgroundMotion);
 	$$('.tlp-crud').forEach(crudMotion);
 	$$('[data-cta]').forEach(ctaMotion);

@@ -162,6 +162,38 @@ await'inde yeniden fırlar — yani `gather` etrafındaki tek bir `try` /
 seviyeye yakalanmadan ulaşan bir async reject, `Uncaught Exception`
 yazıp sıfır-olmayan bir durumla çıkar.
 
+## Zaman aşımı ve iptal
+
+`with_timeout(p, ms)` `p` `ms` milisaniye içinde yerleşmezse
+`"zaman asimi / timeout"` ile reddedilen bir promise döndürür — ve
+`p`'nin işini iptal eder. `cancel(p)` bir görevi kooperatif olarak iptal
+eder: görevin bir sonraki `await`'inde `"iptal edildi / cancelled"`
+fırlatır. Görev zaten bitmişse `false` döndürür. Bir `gather`'ı iptal
+etmek çocuklarını da iptal eder.
+
+```tulpar
+async func yavas(int ms) {
+    await sleep_async(ms);
+    return ms;
+}
+
+async func ornek() {
+    try {
+        int v = await with_timeout(yavas(500), 50);
+        print("geldi", v);
+    } catch (e) {
+        print("yakalandi:", e);           // yakalandi: zaman asimi / timeout
+    }
+    print(await with_timeout(yavas(10), 200));   // 10
+
+    var p = yavas(300);
+    print(cancel(p));                     // true
+    try { await p; } catch (e) { print("iptal:", e); }
+    return 0;
+}
+await ornek();
+```
+
 ## Bloklamayan HTTP istemcisi
 
 Async I/O'nun başrol kullanımı **bloklamayan HTTP istemcisidir**.
@@ -204,8 +236,8 @@ Sarmalayıcılar: `http_get_async`, `http_post_async`, `http_put_async`,
   bağlamını taşır; böylece bir `await`'i kapsayan bir `try`, kardeş
   coroutine'ler bağımsızca fırlatıp yakalarken bile doğru çalışır.
 - **Parametre limiti.** `async func` en fazla **16** parametre destekler.
-- **Yalnızca AOT.** Her Tulpar özelliği gibi async da yalnızca AOT/LLVM
-  yolunda yaşar — VM yedeği yoktur.
+- **Her hedefte.** Async masaüstünde, tarayıcıda
+  ([web hedefi](/tr/ecosystem/targets/)) ve Android'de aynı çalışır.
 
 ## async/await mı, thread mi?
 
