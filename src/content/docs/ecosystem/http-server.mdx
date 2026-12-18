@@ -61,6 +61,54 @@ can read fields with dotted access — `req.params.id`, `req.query.page`,
 | `headers`      | `json`       | Header map (case-sensitive keys).          |
 | `body`         | `str`        | Raw body bytes, length-bounded.            |
 
+Every HTTP verb has a register call with the same shape: `get`, `post`,
+`put`, `patch`, `delete` (also `del`), `head` and `options`.
+
+Path captures are strings. The typed accessors convert them with a
+fallback, the same way the [query accessors](#typed-query-parameters) do:
+
+```tulpar
+func show_user(req) {
+    int id = param_int(req, "id", 0);    // "/users/7" → 7, "/users/x" → 0
+    return {"id": id};
+}
+```
+
+`param(req, name, fallback)` and `param_bool(req, name, fallback)` are the
+string and boolean forms. Because `req` is the first argument, all of these
+can also be written as methods: `req.param_int("id", 0)`.
+
+## CRUD from a model (`resource`)
+
+`resource(path, Model)` registers the five CRUD routes for an
+[ORM model](/ecosystem/orm/), with request validation derived from the
+model's schema:
+
+```tulpar
+import "wings";
+import "orm";
+
+database("notes.db");
+json Note = model("notes", {"id": "pk", "title": "str!", "done": "bool"});
+
+resource("/notes", Note);
+serve();
+```
+
+| Route | Action | Answer |
+|-------|--------|--------|
+| `GET /notes` | `index` | `{"data": [...], "count": n}` |
+| `GET /notes/:id` | `show` | The row, or `404` |
+| `POST /notes` | `create` | The new row |
+| `PUT /notes/:id` | `update` | The updated row |
+| `DELETE /notes/:id` | `destroy` | `204` |
+
+Fields marked `!` in the schema are required on `POST` and `PUT`; a body
+that misses one, or has a wrong type, gets `422` with the offending
+fields. Keys not in the schema are dropped. Pass
+`{"only": ["index", "show"]}` or `{"except": ["destroy"]}` as a third
+argument to register fewer routes.
+
 ## Middleware (`use`)
 
 Register a global middleware with `use("fn_name")`. Every registered
@@ -128,27 +176,39 @@ depends("current_user");
 Resolved values live in a thread-local store, so they don't leak between
 concurrent requests under `listen_pool` / `listen_async`.
 
-## Single-thread vs multi-thread
+## Choosing a listener
+
+`serve()` is the one call most apps need:
 
 ```tulpar
-listen(8080);          // single accept loop, keep-alive on each connection
-listen_async(8080);    // thread-per-connection, parallel recv/send
+serve();            // port 8484, single thread
+serve(8080);        // explicit port
+serve(8080, 4);     // 4 worker threads (same as listen_pool(8080, 4))
 ```
 
-`listen()` is the battle-tested single-thread server: it serves multiple
-keep-alive requests on each accepted socket, but new connections wait
-until the current one returns to `accept()`. It has the **lowest
-per-request latency** (~0.22 ms p50) but, being a serial accept loop, it
-serialises concurrent keep-alive connections — so for raw throughput
-prefer `listen_pool` (which out-throughputs Go `net/http`). See the
-[Benchmarks](/ecosystem/benchmarks/) page for the full comparison.
+Under it are four listener modes you can pick directly:
 
-`listen_async()` spawns a detached worker per accepted TCP connection.
-Each worker does its own `recv` / parse / `send` in parallel; handler
-dispatch is serialised under `_wings_handler_mu` until LLVM thread-local
-globals land, but the network parts run concurrently. The win is:
-multi-thread accept (no one slow request blocks others) and parallel
-keep-alive serving for many idle clients.
+| Call | Model | Best for |
+|------|-------|----------|
+| `listen(port)` | One accept loop; keep-alive on each connection | Lowest per-request latency, simple apps |
+| `listen_pool(port, n)` | `n` pre-started worker threads | Sustained throughput |
+| `listen_async(port)` | A thread per accepted connection | Short bursts of connections |
+| `listen_evented(port)` | `poll()`-multiplexed event loop(s) | Many idle keep-alive connections (dashboards, chat) — bounded memory, no thread per connection |
+
+`listen()` serves several keep-alive requests on each accepted socket,
+but new connections wait until the current one returns to `accept()`,
+so concurrent clients are served one after another. For raw throughput
+prefer `listen_pool`; see the [Benchmarks](/ecosystem/benchmarks/) page
+for measured numbers.
+
+`listen_evented` runs one event loop by default. `evented_workers(n)`
+(or `TULPAR_WINGS_WORKERS=n`) runs `n` loops that share the listening
+socket — one per core; routes and counters are shared, each loop owns
+the connections it accepted.
+
+In the multi-threaded modes each worker has its own memory arena and
+per-request state; routes and counters are shared. A handler that writes
+a global variable still needs a [mutex or an atomic](/guide/concurrency/).
 
 ## Auto-routes
 
@@ -203,6 +263,8 @@ on the roadmap.
 ## Structured logging
 
 ```tulpar
+str email = "a@b.c";
+int code = 502;
 log_info("user signed up: " + email);
 log_error("payment failed: " + toString(code));
 ```
@@ -239,8 +301,28 @@ func create_user(req) {
 Available: `ok(data)`, `created(data)` (201), `no_content()` (204),
 `bad_request(msg)` (400), `unauthorized(msg)` (401), `forbidden(msg)`
 (403), `not_found(msg)` (404), `conflict(msg)` (409), `server_error(msg)`
-(500). Error helpers share a uniform `{"error": msg}` body. `text(body)`
-returns plain text; `with_status(data, code)` sets any status.
+(500). Error helpers share a uniform `{"error": msg}` body.
+
+| Helper | Answer |
+|--------|--------|
+| `text(body)` | `text/plain` |
+| `html(body)` | `text/html` |
+| `render(template, vars)` | The template with every `{{key}}` replaced by `vars[key]` — pass it to `html()` |
+| `redirect(url)` / `redirect_status(url, code)` | `302` (or `code`) with a `Location` header |
+| `with_status(data, code)` | Any status |
+| `with_headers(data, headers)` | Adds response headers |
+
+```tulpar
+func home(req) {
+    str page = render("<h1>{{title}}</h1><p>Hi {{name}}!</p>",
+                      {"title": "Wings", "name": "Ada"});
+    return html(page);
+}
+
+func list_notes(req) {
+    return with_headers({"data": []}, {"X-Total-Count": "0"});
+}
+```
 
 ## Reading the request body
 
@@ -263,13 +345,14 @@ like `:id`), `query`, `headers`, `cookies`, `body` (raw), and `method` /
 
 ## Validating the request body
 
-Attach a schema to a route with `body_schema()` right after registering it.
+Attach a schema to a route with `accepts()` right after registering it
+(`body_schema()` is the older name and still works).
 The body is checked **before** your handler runs — an invalid body never
 reaches your code and gets an automatic `422` listing every offending field:
 
 ```tulpar
 post("/users", create_user);
-body_schema({"name": "str", "age?": "int"});   // trailing ? = optional
+accepts({"name": "str", "age?": "int"});   // trailing ? = optional
 ```
 
 ```
@@ -303,15 +386,15 @@ back otherwise.
 
 ## Response model (output shaping)
 
-The symmetric counterpart to `body_schema()`: attach a schema to the most
-recently registered route to **filter successful output** down to only the
+The symmetric counterpart to `accepts()`: `returns()` (older name
+`response_model()`) attaches a schema to the most recently registered route to **filter successful output** down to only the
 declared fields. Anything not listed (a `password_hash`, an `_internal` flag)
 is dropped before serialization, so a handler can return its full row without
 leaking secrets:
 
 ```tulpar
-get("/users/:id", "show_user");
-response_model({"id": "int", "name": "str"});   // password etc. dropped
+get("/users/:id", show_user);
+returns({"id": "int", "name": "str"});   // password etc. dropped
 ```
 
 Works on a single object or an array of objects. Errors (status ≥ 400) bypass
@@ -343,7 +426,7 @@ call `form_data(req)` once and read the returned `{fields, files}` directly.
 ## Interactive docs (Swagger UI)
 
 `serve()` auto-mounts **`/docs`** (Swagger UI) backed by **`/openapi.json`**,
-generated from your routes — `:id` path params and every `body_schema()`
+generated from your routes — `:id` path params and every `accepts()`
 become OpenAPI parameters and request bodies. Set the title/version with
 `docs_info("Users API", "1.0.0")` before `serve()`. Opt out with the env var
 `TULPAR_WINGS_NODOCS=1` or by claiming `/docs` yourself.
@@ -388,6 +471,104 @@ covers a global reached through a local alias
 the [database](/stdlib/database/) instead.
 :::
 
+## Cookies and sessions
+
+`cookies(req)` returns the request's cookies as an object. To set one,
+wrap the response:
+
+| Call | Does |
+|------|------|
+| `set_cookie(res, name, value, opts)` | Adds a `Set-Cookie` header to `res` |
+| `delete_cookie(res, name)` | Expires the cookie on the client |
+| `set_signed_cookie(res, name, value, secret, opts)` | Cookie with an HMAC-SHA256 signature |
+| `get_signed_cookie(req, name, secret)` | The value, or `""` if missing or tampered with |
+
+```tulpar
+str SECRET = "change-me";
+
+func login(req) {
+    return set_signed_cookie(ok({"ok": 1}), "uid", "42", SECRET, {});
+}
+
+func whoami(req) {
+    str uid = get_signed_cookie(req, "uid", SECRET);   // "" if forged
+    if (uid == "") { return unauthorized("sign in first"); }
+    return {"uid": uid};
+}
+```
+
+Signed cookies are sent `HttpOnly` with `SameSite=Lax`. The value must be
+cookie-safe — an id or token, no `;` or spaces.
+
+For server-rendered apps there is a small in-memory session store. The
+client only holds a signed session id; the data stays on the server and
+is lost on restart — keep anything durable in a database.
+
+```tulpar
+func visits(req) {
+    str sid = session_start(req, SECRET);           // existing or new id
+    int seen = session_get(sid, "seen");
+    session_set(sid, "seen", seen + 1);
+    return session_attach(ok({"visits": seen + 1}), sid, SECRET);
+}
+```
+
+`session_destroy(sid)` ends a session.
+
+## CORS, rate limiting and compression
+
+Call these once, before `serve()`:
+
+```tulpar
+cors("https://app.example.com", {"credentials": true});
+rate_limit(100, 60);   // 100 requests per 60 s per client IP, then 429
+gzip(1024);            // gzip responses of 1024 bytes or more
+```
+
+- **`cors(origin, opts)`** replaces the default `*` CORS headers. `origin`
+  is one origin, `"*"`, or an array of exact origins to allow. `opts` keys:
+  `credentials`, `methods`, `headers`, `expose`, `max_age`. Credentialed
+  requests need a specific origin — browsers reject `*` with credentials.
+- **`rate_limit(max, window_s)`** answers `429` with a `Retry-After`
+  header once a client IP goes over `max` requests in the window. Counts
+  are shared by every worker thread. `rate_limit_route(method, path, max,
+  window_s)` limits a single route; inside a handler,
+  `limiter_allow(name, key, max, window_s)` and `limiter_reset(name, key)`
+  build custom limits (for example failed logins).
+- **`gzip(min_bytes)`** (older name `enable_gzip`) compresses responses of
+  at least `min_bytes` (default 1024) when the client accepts gzip. If
+  compression does not make the body smaller, the plain body is sent.
+  `cached_get` routes are never compressed.
+
+## Server-Sent Events
+
+A handler can take over the connection and stream. Write to the socket
+with `socket_send`, then return `{"_stream": 1}` so Wings sends nothing
+itself; the connection closes when the handler returns.
+
+```tulpar
+func events() {
+    int fd = wings_current_fd();
+    socket_send(fd, sse_headers());
+    for (int i = 0; i < 3; i++) {
+        socket_send(fd, sse_event("tick", "{\"n\":" + toString(i) + "}"));
+        sleep(1000);
+    }
+    return {"_stream": 1};
+}
+
+get("/events", events);
+```
+
+```
+$ curl -N localhost:8484/events
+event: tick
+data: {"n":0}
+…
+```
+
+`sse_event("", data)` sends an unnamed `message` event.
+
 ## Custom responses
 
 The default `200 application/json` plus CORS headers covers most cases. For a
@@ -409,10 +590,20 @@ value as data to serialize — so the string gets wrapped again as JSON. Use the
 `_raw` envelope above, or the streaming pattern below.
 :::
 
-When you also need **custom headers** — a `Content-Disposition` download
-filename, say — write the full response to the socket yourself with
-`http_create_response(...)`, then return `{"_stream": 1}` so Wings knows you've
-already handled the wire and skips its own framing:
+For **custom headers** on such a response — a `Content-Disposition`
+download filename, say — wrap it with `with_headers`:
+
+```tulpar
+func export_file(req) {
+    json res = {"_raw": "id,name\n1,Ada\n", "_content_type": "text/csv; charset=utf-8"};
+    return with_headers(res, {"Content-Disposition": "attachment; filename=\"users.csv\""});
+}
+```
+
+If you need full control of the bytes on the wire, write the response to
+the socket yourself with `http_create_response(...)`, then return
+`{"_stream": 1}` so Wings knows you've already handled the wire and skips
+its own framing:
 
 ```tulpar
 func download_csv(req) {
@@ -425,8 +616,8 @@ func download_csv(req) {
 ```
 
 `http_create_response(status, content_type, body, headers, keep_alive)` is the
-underlying primitive; `wings_current_fd()` is the active request socket. This
-same `{"_stream": 1}` pattern is how you'd implement SSE or a WebSocket upgrade.
+underlying primitive; `wings_current_fd()` is the active request socket. The
+same `{"_stream": 1}` pattern is used for [Server-Sent Events](#server-sent-events).
 
 ## Static file serving (`static`)
 
@@ -504,13 +695,13 @@ wings_tls(443,
 
 ### Build requirement
 
-`wings_tls` is OpenSSL-backed. Tulpar's `find_package(OpenSSL)`
-must have succeeded at CMake time — on Linux that means `apt
-install libssl-dev` before building, on MSYS2 Windows it's
-`pacman -S mingw-w64-x86_64-openssl`, and macOS picks it up from
-`brew install openssl`. If OpenSSL wasn't linked in, `tls_init`
-returns 0 and `wings_tls` prints an error and exits before binding
-the socket.
+`wings_tls` is OpenSSL-backed. The release binaries link OpenSSL
+statically, so HTTPS works out of the box. This only matters when you
+build Tulpar from source: `find_package(OpenSSL)` must succeed at CMake
+time — `apt install libssl-dev` on Linux,
+`pacman -S mingw-w64-ucrt-x86_64-openssl` in the MSYS2 UCRT64 shell,
+`brew install openssl` on macOS. Without it, `tls_init` returns 0 and
+`wings_tls` prints an error and exits before binding the socket.
 
 ### What's not in v1 yet
 

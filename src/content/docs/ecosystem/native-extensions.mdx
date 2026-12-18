@@ -1,0 +1,200 @@
+---
+title: Native Extensions (C FFI)
+description: Bind a C library to Tulpar without rebuilding the compiler — a tulpar-ext.json manifest, scalar, string, pointer, struct and callback types, discovery, and tulpar bindgen.
+---
+
+A **native extension** connects a C library to Tulpar programs. The
+installed `tulpar` reads an *extension directory* — a manifest named
+`tulpar-ext.json`, optional Tulpar modules and the libraries to link — and
+makes the listed C functions callable like built-ins. Nothing in the
+compiler has to be rebuilt.
+
+## A complete example
+
+A tiny C library:
+
+```c
+// geo.c — build with: cc -O2 -c geo.c && ar rcs lib/libgeo.a geo.o
+#include <stdint.h>
+#include <stdlib.h>
+
+typedef struct { double x; double y; } Vec2;
+
+Vec2 vec_add(Vec2 a, Vec2 b) { Vec2 r = { a.x + b.x, a.y + b.y }; return r; }
+int64_t apply_twice(int64_t (*f)(int64_t), int64_t x) { return f(f(x)); }
+const char *geo_version(void) { return "geo 1.0"; }
+void *counter_new(void) { return calloc(1, sizeof(int64_t)); }
+int64_t counter_bump(void *c) { return ++*(int64_t *)c; }
+void counter_free(void *c) { free(c); }
+```
+
+The extension directory:
+
+```text
+geo/
+├── tulpar-ext.json
+├── geo.tpr          # Tulpar side: the struct definition
+└── lib/
+    └── libgeo.a
+```
+
+```tulpar
+// geo.tpr
+@repr(C) struct Vec2 { float x; float y; }
+```
+
+```json
+{
+  "tulpar_ext": 1,
+  "name": "geo",
+  "modules": {"geo": "geo.tpr"},
+  "functions": [
+    {"name": "vec_add", "params": ["a: struct Vec2", "b: struct Vec2"], "returns": "struct Vec2"},
+    {"name": "apply_twice", "params": ["f: fn(i64): i64", "x: i64"], "returns": "i64"},
+    {"name": "geo_version", "params": [], "returns": "str"},
+    {"name": "counter_new", "params": [], "returns": "ptr"},
+    {"name": "counter_bump", "params": ["c: ptr"], "returns": "i64"},
+    {"name": "counter_free", "params": ["c: ptr"], "returns": "void"}
+  ],
+  "link": {
+    "linux":   {"lib_dirs": ["lib"], "libs": ["geo"]},
+    "macos":   {"lib_dirs": ["lib"], "libs": ["geo"]},
+    "windows": {"lib_dirs": ["lib"], "libs": ["geo"]}
+  }
+}
+```
+
+The program:
+
+```tulpar
+import "geo";
+
+func double_it(int n): int { return n * 2; }
+
+Vec2 a = { x: 1.5, y: 2.0 };
+Vec2 b = { x: 0.5, y: 1.0 };
+Vec2 c = vec_add(a, b);
+print(c.x, c.y);                   // 2 3
+
+print(apply_twice(double_it, 5));  // 20
+print(geo_version());              // geo 1.0
+
+int h = counter_new();
+counter_bump(h);
+print(counter_bump(h));            // 2
+counter_free(h);
+```
+
+```bash
+tulpar --ext ./geo main.tpr
+```
+
+## The manifest
+
+| Key | Meaning |
+|-----|---------|
+| `tulpar_ext` | Manifest format version — `1`. |
+| `name` | Extension name. If the same name is found twice, the first one wins. |
+| `functions` | The C functions to expose (below). |
+| `modules` | Optional Tulpar modules the extension provides: `{"import name": "file.tpr"}`. |
+| `link` | Per platform (`linux`, `macos`, `windows`, `android`, `web`): `lib_dirs`, `libs`, optional `flags` and `group` (`--start-group` for GNU ld). |
+| `on_throw` | What happens when a Tulpar callback throws while C is running — see [Exceptions](#exceptions-and-callbacks). |
+
+Paths are relative to the manifest's directory; `{abi}` in an Android
+path becomes `arm64-v8a` / `x86_64`.
+
+Each function has a `name` (how Tulpar calls it), `params` as
+`"name: type"` strings (up to 16), `returns`, and optionally `symbol`
+(the C symbol, when it differs from `name`) and `doc` (shown on hover in
+the editor).
+
+A function name may not shadow a built-in — `"name": "sqrt"` is an
+error; prefix your functions (`geo_sqrt`). Two extensions exposing the
+same function or module name is an error too.
+
+## Types
+
+| Manifest type | C type | Tulpar side |
+|---------------|--------|-------------|
+| `i32` | `int32_t` | `int` |
+| `i64` / `int` | `int64_t` | `int` |
+| `f32` | `float` | `float` |
+| `f64` / `float` | `double` | `float` |
+| `bool` | `int` (0 / 1) | `bool` |
+| `cbool` | C `bool` / `_Bool` | `bool` |
+| `str` | `const char *` | `str` — a parameter is passed without copying, valid during the call; a returned string is copied at once (`NULL` → `""`) |
+| `ptr` | `void *` | `int` holding an opaque address (`NULL` = `0`) — keep it and pass it back; arithmetic on it is meaningless |
+| `void` | — | return type only |
+| `struct Name` | a C struct **by value** | an unboxed Tulpar struct with `@repr(C)` |
+| `fn(types): type` | a C function pointer | the **name** of a Tulpar function, or `0` for `NULL` |
+
+Use `cbool` for functions declared with C's `bool` (SDL3, for example) and
+`bool` for the old `int` convention — they are different ABIs.
+
+**Structs** must have only `int` / `float` / `bool` / `f32` / `i32`
+fields, defined in the program or in one of the extension's modules.
+They work as parameters and return values on Linux, macOS and Windows,
+not on the web or Android targets. C receives a copy. A struct with
+`char`, `short`, array, pointer or nested-struct fields has to go through
+`ptr`.
+
+**Callbacks** take a named top-level function — not a variable holding a
+closure. Callback parameters can be `i32 i64 f32 f64 bool ptr str`, the
+return type `void i32 i64 f32 f64 bool ptr`, up to 8 parameters, and the
+target must not be `async`. The compiler checks the name and the arity.
+A callback may be called from a thread the C library owns; it then runs
+in that thread's memory arena, and shared globals still need a mutex or
+an atomic.
+
+## Exceptions and callbacks
+
+If a Tulpar callback throws while C code is on the stack, the exception
+does **not** jump over the C frames:
+
+- With no `try` around the extension call, the program ends with
+  `Uncaught Exception` and status 1, as usual.
+- With a `try` around it (the default, `"on_throw": "rethrow"`), the
+  exception is caught at the boundary, C sees a zero return value and
+  finishes normally, and the exception is re-thrown the moment the C
+  function returns to Tulpar.
+- `"on_throw": "exit"` — at the top of the manifest or on one function —
+  is for C code that cannot handle an error return (a `qsort` comparator,
+  an event loop): the process ends as for an uncaught exception, even
+  inside a `try`.
+
+## Where extensions are found
+
+In this order:
+
+1. `--ext <dir>` on the command line (repeatable; a directory containing
+   `tulpar-ext.json`, or the manifest file itself);
+2. `TULPAR_EXT_PATH` — a `:`-separated list (`;` on Windows);
+3. `tulpar.toml` in the working directory:
+
+   ```toml
+   [ext]
+   paths = ["../geo"]
+   ```
+
+A path that is given but missing or broken stops the build — it is never
+skipped silently. `tulpar version`, `fmt` and `pkg` don't load
+extensions at all. When `tulpar` runs a program, it passes the resolved
+directories to it in `TULPAR_EXT_PATH`, so the C side can find its own
+data files; a binary made with `tulpar build` only sees the user's own
+environment.
+
+## `tulpar bindgen` — a manifest from a C header
+
+```bash
+tulpar bindgen /usr/include/zlib.h --name zlib --lib z -o zlib/tulpar-ext.json
+tulpar bindgen /usr/include/SDL3/SDL_timer.h --prefix SDL_ --lib SDL3 -o sdl/tulpar-ext.json
+```
+
+`bindgen` parses the function declarations of a header (without a full C
+preprocessor) and writes a manifest. Structs passed by value become
+`@repr(C)` definitions in a generated module. Every declaration it cannot
+represent — variadic functions, `va_list`, `long double`, functions
+returning function pointers, unrepresentable struct fields — is listed
+with the reason. Its assumptions are printed too: `long` is 64-bit (it is
+32-bit on Windows), `const char *` becomes `str` and a writable `char *`
+becomes `ptr`. Review the generated manifest before you rely on it.

@@ -1,0 +1,115 @@
+---
+title: Enum, Tuple ve Jenerikler
+description: enum ile adlandırılmış tamsayı sabitleri, tuple ile çoklu dönüş değerleri, tip parametreli jenerik fonksiyonlar ve struct'lar.
+---
+
+## Enum
+
+`enum` (Türkçesi `sayım`) adlandırılmış **tamsayı** sabitleri tanımlar.
+Üyeler `0`'dan sayar; açık verilen değer saymayı oradan sürdürür.
+
+```tulpar
+enum Ekran { MENU, OYUN, DURAKLAT = 5, AYARLAR }   // 0, 1, 5, 6
+
+Ekran e = Ekran.OYUN;                             // `Ekran` demek `int` demek
+print(e);                                         // 1
+
+func etiket(Ekran e): str {
+    return match e {
+        Ekran.MENU => "menu",
+        Ekran.OYUN => "oyun",
+        _          => "diger"
+    };
+}
+print(etiket(Ekran.OYUN), etiket(Ekran.AYARLAR)); // oyun diger
+```
+
+`Ekran.OYUN` ayrıştırma sırasında tamsayı sabitine katlanır; enum'un
+çalışma anında hiçbir maliyeti yoktur. Enum bir `int` *olduğu* için
+aritmetikle serbestçe karışır (`Ekran.DURAKLAT + 1` = `6`). Bildirim
+sırası önemsizdir; içe aktarılan modülde tanımlı enum'lar içe aktarana
+görünür.
+
+## Tuple — çoklu dönüş değerleri
+
+Bir fonksiyon birden çok değer döndürebilir. Dönüş tipini parantezli
+bir liste olarak yaz, değerleri virgülle döndür:
+
+```tulpar
+func bolum(int a, int b): (int, int) {
+    return a / b, a % b;
+}
+
+int q, k = bolum(17, 5);       // yeni değişkenlere aç
+print(q, k);                   // 3 2
+
+q, k = bolum(9, 4);            // ya da var olanlara
+print(q, k);                   // 2 1
+
+var t = bolum(7, 2);           // tuple'ı tut
+print(t._0, t._1);             // 3 1
+```
+
+Tuple arka planda üretilmiş kutusuz bir struct'tır; iki `float`
+döndürmek bellek ayırmaz. Başka bir modülden içe aktarılan fonksiyonlar
+da tuple döndürebilir.
+
+```tulpar
+func kutupsal(float x, float y): (float, float) {
+    return sqrt(x * x + y * y), atan2(y, x);
+}
+
+float yaricap, aci = kutupsal(3.0, 4.0);
+print(yaricap);                // 5
+```
+
+## Jenerikler
+
+Fonksiyonlar ve struct'lar açılı parantezde tip parametresi alır:
+
+```tulpar
+func ilk<T>(T[] xs): T { return xs[0]; }
+func cift<A, B>(A a, B b): json { return {"a": a, "b": b}; }
+
+struct Kutu<T> { T deger; }
+
+Kutu<str> k;
+k.deger = ilk(["a", "b"]);
+print(k.deger);                // a
+print(ilk([4, 5]) + 1);        // 5
+print(cift(1, "x"));           // {"a": 1, "b": "x"}
+```
+
+Tip denetimi `T`'yi **her çağrı yerinde** bağlar ve çelişen kullanımları
+derlemeden önce raporlar:
+
+```tulpar
+func ayni<T>(T a, T b): bool { return a == b; }
+func ilk<T>(T[] xs): T { return xs[0]; }
+
+print(ayni(1, "iki"));         // [typecheck] T hem int hem str
+str s = ilk([1, 2]);           // [typecheck] str beklendi, int geldi
+```
+
+Tip argümanı açıkça verilebilir. Argümanı olmayan bir jenerikte `T`
+yalnızca bu yolla bağlanır:
+
+```tulpar
+func ilk<T>(T[] xs): T { return xs[0]; }
+func bos<T>(): T[] { return []; }
+
+print(ilk<int>([9]));          // 9
+str[] adlar = bos<str>();
+push(adlar, "ada");
+print(adlar);                  // ["ada"]
+```
+
+`ad<...>(` yazımı yalnızca `ad` jenerik bir fonksiyonsa tip argümanı
+olarak okunur; değilse `<` karşılaştırmadır.
+
+### Jenerikler nasıl uygulanıyor?
+
+Tulpar jenerikleri **tip silme** kullanır: her jenerik fonksiyonun tek
+bir derlenmiş gövdesi vardır ve içinde `T` dinamik (kutulu) bir değerdir.
+Denetim çağrı yerlerinde yapılır; üretilen kod her tip için ayrı bir kopya
+almaz. `tulpar fmt` ayraçları yazıldığı gibi korur (`ilk<T>`, `Kutu<int>`).

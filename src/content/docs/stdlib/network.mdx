@@ -1,62 +1,78 @@
 ---
 title: Network (Sockets)
-description: Learn how to create network applications with Tulpar.
+description: Plain TCP servers and clients in Tulpar with the socket_* built-ins.
 ---
+
+The `socket_*` built-ins give you plain TCP. For HTTP, use the
+[Wings server](/ecosystem/http-server/) and the
+[HTTP client](/ecosystem/http-client/) instead — they are built on these
+and handle the protocol for you.
+
+| Function | Does |
+|----------|------|
+| `socket_server(host, port)` | Listening socket; returns its descriptor, or `-1` |
+| `socket_accept(server)` | Waits for a connection; returns the client descriptor |
+| `socket_client(host, port)` | Connects to a server; returns the descriptor, or `-1` |
+| `socket_send(fd, data)` | Sends a string; returns the bytes sent |
+| `socket_receive(fd, size)` | Receives up to `size` bytes as a string |
+| `socket_timeout(fd, ms)` | Read/write timeout (`0` = none) |
+| `socket_poll(fds, timeout_ms)` | The descriptors from `fds` that are ready, as an array |
+| `socket_peer_ip(fd)` | Remote IP of an accepted connection (`""` on error) |
+| `socket_close(fd)` | Closes a descriptor |
 
 ## Server
 
-You can create a TCP server using `socket_server`, `socket_accept`, `socket_receive`, and `socket_send`.
-
 ```tulpar
-// Create server on port 8080
-int sockfd = socket_server("127.0.0.1", 8080);
+int server = socket_server("127.0.0.1", 8080);
+print("listening on 8080");
 
-// Accept connection
-int client = socket_accept(sockfd);
-
-// Receive data
-str msg = socket_receive(client, 1024);
-print("Received:", msg);
-
-// Send response
-socket_send(client, "Hello Client!");
-
-// Close sockets
-socket_close(client);
-socket_close(sockfd);
+while (true) {
+    int client = socket_accept(server);
+    str msg = socket_receive(client, 1024);
+    print("from", socket_peer_ip(client), ":", msg);
+    socket_send(client, "Hello Client!");
+    socket_close(client);
+}
 ```
 
-### Peer address
-
-`socket_peer_ip(fd)` returns the remote (client) IP of an accepted
-connection — handy for logging or rate limiting. It returns `""` on error
-(bad fd, unconnected socket). The Wings/router stack already exposes it on the
-request as `_request["remote_addr"]`.
-
-```tulpar
-int client = socket_accept(sockfd);
-str ip = socket_peer_ip(client);   // e.g. "127.0.0.1"
-print("connection from", ip);
-```
+`socket_peer_ip` is handy for logging or rate limiting; the Wings/router
+stack already exposes it on the request as `_request["remote_addr"]`.
 
 ## Client
 
-You can create a TCP client using `socket_create`, `socket_connect`, `socket_send`, and `socket_receive`.
+```tulpar
+int fd = socket_client("127.0.0.1", 8080);
+if (fd < 0) {
+    print("could not connect");
+} else {
+    socket_timeout(fd, 2000);              // don't wait forever
+    socket_send(fd, "Hello Server!");
+    print("response:", socket_receive(fd, 1024));
+    socket_close(fd);
+}
+```
+
+## Both in one program
+
+A server thread and a client talking to it:
 
 ```tulpar
-// Create socket
-int sockfd = socket_create();
+func serve_one(int port): int {
+    int srv = socket_server("127.0.0.1", port);
+    int c = socket_accept(srv);
+    str msg = socket_receive(c, 1024);
+    socket_send(c, "echo: " + msg);
+    socket_close(c);
+    socket_close(srv);
+    return 0;
+}
 
-// Connect to server
-socket_connect(sockfd, "127.0.0.1", 8080);
+int t = thread_create(serve_one, 18080);
+sleep(200);                                 // let the server start
 
-// Send message
-socket_send(sockfd, "Hello Server!");
-
-// Receive response
-str response = socket_receive(sockfd, 1024);
-print("Response:", response);
-
-// Close socket
-socket_close(sockfd);
+int fd = socket_client("127.0.0.1", 18080);
+socket_send(fd, "hi");
+print(socket_receive(fd, 1024));            // echo: hi
+socket_close(fd);
+thread_join(t);
 ```

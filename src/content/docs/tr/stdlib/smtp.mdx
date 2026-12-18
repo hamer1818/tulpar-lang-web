@@ -1,0 +1,100 @@
+---
+title: E-posta (smtp)
+description: Yerleşik smtp modülüyle Tulpar'dan e-posta gönderin — STARTTLS / TLS, kimlik doğrulama, UTF-8 konu ve gövde, başlık enjeksiyonu koruması.
+---
+
+`import "smtp";` giden posta için bir SMTP istemcisi verir — iletişim
+formu, parola sıfırlama iletisi, uyarı. `tulpar`'ın içinde gelir; kurulacak
+paket yoktur.
+
+```tulpar
+import "smtp";
+
+json ayar = {
+    "host": "smtp.example.com",
+    "port": 587,
+    "user": "ben@example.com",
+    "pass": env("SMTP_PASS")
+};
+
+json r = smtp_mail(ayar, {
+    "from": "Site <ben@example.com>",
+    "to": "sen@example.com",
+    "reply_to": "ziyaretci@example.com",
+    "subject": "İletişim formundan yeni mesaj",
+    "html": "<p>" + html_escape("Merhaba <dünya>") + "</p>"
+});
+
+if (!r["ok"]) { print("posta gitmedi:", r["stage"], r["error"]); }
+```
+
+Parolayı kaynağın dışında tutun: ortamdan (`env("SMTP_PASS")`) ya da
+depoya eklenmeyen bir dosyadan okuyun.
+
+## `smtp_mail(ayar, ileti)`
+
+İletiyi kurar ve tek çağrıda gönderir.
+
+**`ayar` — sunucu:**
+
+| Anahtar | Anlamı | Varsayılan |
+|---------|--------|------------|
+| `host` | SMTP sunucusu | — |
+| `port` | Port | `587` |
+| `user` / `pass` | Giriş; kimlik doğrulamasız sunucu için ikisini de vermeyin | — |
+| `security` | `"starttls"`, `"tls"` ya da `"none"` | 465'te `"tls"`, diğerlerinde `"starttls"` |
+| `auth` | `"auto"`, `"plain"` ya da `"login"` | `"auto"` |
+| `helo` | `EHLO`'da gönderilen ad | `"localhost"` |
+| `timeout_ms` | Ağ zaman aşımı | `30000` |
+
+**`ileti`:**
+
+| Anahtar | Anlamı |
+|---------|--------|
+| `from` | Gönderen — `"ben@example.com"` ya da `"Ad <ben@example.com>"` |
+| `to` | Tek adres ya da adres dizisi |
+| `cc` | İsteğe bağlı; tek adres ya da dizi |
+| `reply_to` | İsteğe bağlı `Reply-To` |
+| `subject` | Konu; ASCII dışı metin kendiliğinden kodlanır |
+| `html` ya da `text` | Gövde — ikisi de verilirse `html` kazanır |
+
+**Sonuç:**
+
+```text
+{"ok": 1, "code": 250, "reply": "250 2.0.0 queued as 42"}
+{"ok": 0, "error": "...", "code": 0, "stage": "connect"}
+```
+
+Başarısızlıkta `code` son SMTP yanıt kodudur (ya da `0`), `stage` nerede
+durduğunu söyler: `config` (geçersiz ayar ya da adres), `connect`,
+`greeting`, `ehlo`, `starttls`, `auth`, `mail`, `rcpt` ya da `data`.
+
+## Güvenlik
+
+İstemci varsayılan olarak katıdır:
+
+- Port 465 ilk bayttan TLS kullanır; diğer portlar **STARTTLS** kullanır
+  ve sunucu bunu sunmuyorsa bağlantı **kesilir** — sessizce düz metne
+  düşülmez.
+- Sertifikalar [HTTP istemcisindeki](/tr/ecosystem/http-client/) gibi
+  doğrulanır: sistem kökleri ya da `TULPAR_CA_BUNDLE`. Kendinden imzalı
+  ya da yanlış adlı bir sertifika hiçbir şey gönderilmeden başarısız olur.
+- Parola yalnızca TLS üzerinden ya da `localhost`'a gider; uzak bir
+  sunucuda `user` ile `"security": "none"` hatadır.
+- Başlık enjeksiyonu engellenir: `subject`, `from`, `to` ve `reply_to`
+  içindeki CR/LF boşluğa çevrilir; yanlış yerde CR/LF, `<` ya da `>`
+  içeren zarf adresi reddedilir.
+- Konular RFC 2047'ye göre kodlanır, gövdeler UTF-8 base64 olarak gider;
+  Türkçe ve diğer ASCII dışı metinler bozulmadan ulaşır.
+
+## Alt düzey yardımcılar
+
+| Fonksiyon | Ne yapar |
+|-----------|----------|
+| `smtp_message(m)` | Aynı `ileti` nesnesinden ham iletiyi (başlıklar + base64 gövde, `Date` ve `Message-ID` ile) kurar. |
+| `smtp_send(ayar, from, to, ham)` | Ham bir iletiyi gönderir; `to` zarftır — tek adres ya da dizi. |
+| `smtp_address(ad, eposta)` | `"Ad" <eposta>`; gerekirse adı kodlar. |
+| `smtp_encode_header(s)` | Bir başlık değeri için RFC 2047 kodlaması. |
+| `smtp_header_clean(s)` | CR/LF'yi boşluğa çevirir. |
+
+`smtp_mail(ayar, m)`, `smtp_send(ayar, m["from"], to + cc, smtp_message(m))` demektir.

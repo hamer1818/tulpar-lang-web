@@ -1,6 +1,6 @@
 ---
-title: Hata Yönetimi
-description: Tulpar'da try / catch / finally ve throw ile istisnaları yakalayın, kaynakları güvenle temizleyin.
+title: Hata Yönetimi ve Result
+description: Tulpar'da try / catch / finally ve throw ile istisnaları yakalayın, kaynakları güvenle temizleyin — ya da hataları Result modülü ve `?` işleciyle değer olarak taşıyın.
 ---
 
 import TulparPlayground from '../../../../components/TulparPlayground.astro';
@@ -14,16 +14,18 @@ metin, sayı, JSON nesnesi.
 `try` bloğu içindeki bir `throw`, kontrolü hemen eşleşen `catch` bloğuna
 aktarır. Fırlatılan değer catch parametresine bağlanır (aşağıda `e`).
 
-<TulparPlayground
-	title="Fırlat ve yakala"
-	code={String.raw`try {
+export const example1 = String.raw`try {
     print("Try bloğu içindeyim");
     throw "Bu bir hata!";
     print("Bu satır YAZDIRILMAMALI");
 } catch (e) {
     print("İstisna yakalandı: " + e);
 }
-print("try-catch sonrası");`}
+print("try-catch sonrası");`;
+
+<TulparPlayground
+	title="Fırlat ve yakala"
+	code={example1}
 />
 
 ## Yapılandırılmış hata fırlatma
@@ -31,10 +33,8 @@ print("try-catch sonrası");`}
 Sadece string fırlatmak zorunda değilsiniz — JSON nesnesi fırlatmak,
 çağırana `code`, `message` ve ek bağlam taşımanın olağan yoludur.
 
-<TulparPlayground
-	title="Nesne fırlatma"
-	code={String.raw`try {
-    arrayJson hata = {
+export const example2 = String.raw`try {
+    json hata = {
         "message": "Bir şeyler ters gitti",
         "code": 500
     };
@@ -43,7 +43,11 @@ Sadece string fırlatmak zorunda değilsiniz — JSON nesnesi fırlatmak,
     print("Hata nesnesi yakalandı:");
     print("Mesaj: " + err["message"]);
     print("Kod: " + toString(err["code"]));
-}`}
+}`;
+
+<TulparPlayground
+	title="Nesne fırlatma"
+	code={example2}
 />
 
 ## finally — temizliği her zaman çalıştır
@@ -53,24 +57,24 @@ kendisi yeniden fırlattıysa da çalışır. Dosya, soket veya mutex
 serbest bırakma gibi çıkış yolundan bağımsız çalışması gereken
 işler için kullanın.
 
-<TulparPlayground
-	title="finally her zaman çalışır"
-	code={String.raw`try {
+export const example3 = String.raw`try {
     print("Try bloğu çalışıyor");
     throw "finally ile hata";
 } catch (e) {
     print("Yakalandı: " + e);
 } finally {
     print("Finally bloğu - her zaman çalışır");
-}`}
+}`;
+
+<TulparPlayground
+	title="finally her zaman çalışır"
+	code={example3}
 />
 
 İstisna fırlatılmadığında `catch` atlanır ama `finally` yine de
 çalışır:
 
-<TulparPlayground
-	title="İstisna olmayan akış"
-	code={String.raw`try {
+export const example4 = String.raw`try {
     print("Try bloğu - hata yok");
     int x = 5 + 3;
     print("Sonuç: " + toString(x));
@@ -78,15 +82,108 @@ işler için kullanın.
     print("Bu YAZDIRILMAMALI");
 } finally {
     print("Finally yine çalışır");
-}`}
+}`;
+
+<TulparPlayground
+	title="İstisna olmayan akış"
+	code={example4}
 />
 
-## Ne zaman kullanmalı
+## Yakalanmayan istisnalar
+
+Hiçbir `try`'ın yakalamadığı istisna mesajını basar ve süreci **1** çıkış
+koduyla bitirir:
+
+```tulpar
+throw "olumcul";
+// stderr: Uncaught Exception: olumcul   (çıkış kodu 1)
+```
+
+## Değer olarak hatalar: `Result` ve `?`
+
+Çağıranın ele alması *beklenen* başarısızlıklarda hatayı fırlatmak yerine
+döndürün. `import "sonuc";` (Türkçe adlar) ya da `import "result";`
+(İngilizce adlar) küçük bir Result tipi verir. Bir sonuç düz bir `json`
+nesnesidir: `{"tamam": bool, "deger": değer, "hata": hata}`.
+
+```tulpar
+import "sonuc";
+
+func yas_coz(str s): json {
+    int n = toInt(s);
+    if (n <= 0) { return hata("gecersiz yas: " + s); }
+    return tamam(n);
+}
+
+json r = yas_coz("x");
+print(hata_mi(r), hatasi(r));      // true gecersiz yas: x
+print(ac_yoksa(r, 0));             // 0
+print(ac(yas_coz("41")));          // 41
+```
+
+| Türkçe (`sonuc`) | İngilizce (`result`) | Ne yapar |
+|------------------|----------------------|----------|
+| `tamam(v)` | `ok(v)` | `v` taşıyan başarı. |
+| `hata(e)` | `err(e)` | `e` taşıyan başarısızlık. |
+| `tamam_mi(r)` / `hata_mi(r)` | `is_ok(r)` / `is_err(r)` | Durumu sınar. |
+| `ac(r)` | `unwrap(r)` | Değer; başarısızlıkta hatayı **fırlatır**. |
+| `ac_yoksa(r, d)` | `unwrap_or(r, d)` | Değer, başarısızlıkta `d`. |
+| `hatasi(r)` | `unwrap_err(r)` | Hata. |
+| `donustur(r, f)` | `map_ok(r, f)` | Başarı değerine `f` uygular. |
+| `sonra(r, f)` | `and_then(r, f)` | Kendisi sonuç döndüren `f`'yi zincirler. |
+| `sarmala(f, x)` | `try_call(f, x)` | `f(x)`'i çağırır; fırlatılan istisna başarısızlığa döner. |
+
+Hangi modülü içe aktarırsanız aktarın nesnenin anahtarları Türkçe kalır
+(`tamam`, `deger`, `hata`).
+
+### `?` işleci
+
+Bir fonksiyonun içinde bir çağrının, değişkenin ya da erişimin ardından
+yazılan `?` başarısızlığı **yayar**: değer bir hata sonucuysa fonksiyon o
+sonucu hemen döndürür; değilse `?` başarı değerini verir.
+
+```tulpar
+import "sonuc";
+
+func bol(int a, int b): json {
+    if (b == 0) { return hata("sifira bolme"); }
+    return tamam(a / b);
+}
+
+func toplam(int a, int b, int c): json {
+    int x = bol(a, b)?;         // hatada burada durur
+    int y = bol(x, c)?;
+    return tamam(x + y);
+}
+
+print(ac(toplam(100, 5, 2)));   // 30
+print(hatasi(toplam(1, 0, 2))); // sifira bolme
+```
+
+`?` bir deyimin **sonunda** yazılır — bildirim, atama, `return` ya da
+ifade deyimi — ve yalnız bir fonksiyon gövdesinde (üst düzeyde derleme
+hatasıdır). Üçlü `a ? b : c` bundan etkilenmez.
+
+Sonuç sıradan bir `json` olduğu için `match` ile de açılır:
+
+```tulpar
+import "sonuc";
+
+json r = hata("bulunamadi");
+print(match r {
+    {tamam: true, deger} => "geldi " + toString(deger),
+    {hata}               => "basarisiz: " + hata,
+    _                    => "?"
+});                               // basarisiz: bulunamadi
+```
+
+## Hangisini ne zaman kullanmalı
 
 Tulpar istisnaları normal kontrol akışı için kullanmaz — standart
 kütüphane beklenen başarısızlık yolları için sentinel değerler döner
-(`-1`, boş string, JSON `null`). `throw` / `catch`'i çağırının makul
-şekilde öngöremeyeceği gerçek hata durumlarına ayırın:
+(`-1`, boş string, JSON `null`). Çağıranın ele alması beklenen
+başarısızlıklar için **Result** kullanın; `throw` / `catch`'i çağıranın
+makul şekilde öngöremeyeceği gerçek hata durumlarına ayırın:
 
 - Üst seviye yeniden deneme döngüsünden kurtulan I/O hataları
 - Çalışma anında tespit edilen programcı hataları (kötü girdi şekli,

@@ -1,47 +1,79 @@
 ---
 title: Ağ (Socket)
-description: Tulpar'da TCP socket programlama.
+description: socket_* yerleşikleriyle Tulpar'da düz TCP sunucuları ve istemcileri.
 ---
 
-## Sunucu Oluşturma
+`socket_*` yerleşikleri düz TCP verir. HTTP için onların yerine
+[Wings sunucusunu](/tr/ecosystem/http-server/) ve
+[HTTP istemcisini](/tr/ecosystem/http-client/) kullanın — bunların
+üzerine kuruludur ve protokolü sizin yerinize halleder.
+
+| Fonksiyon | Ne yapar |
+|-----------|----------|
+| `socket_server(host, port)` | Dinleyen soket; tanımlayıcısını ya da `-1` döndürür |
+| `socket_accept(sunucu)` | Bir bağlantı bekler; istemci tanımlayıcısını döndürür |
+| `socket_client(host, port)` | Bir sunucuya bağlanır; tanımlayıcıyı ya da `-1` döndürür |
+| `socket_send(fd, veri)` | Bir dizgi gönderir; gönderilen bayt sayısını döndürür |
+| `socket_receive(fd, boyut)` | En çok `boyut` baytı dizgi olarak alır |
+| `socket_timeout(fd, ms)` | Okuma/yazma zaman aşımı (`0` = yok) |
+| `socket_poll(fdler, zaman_asimi_ms)` | `fdler` içinden hazır olanları dizi olarak döndürür |
+| `socket_peer_ip(fd)` | Kabul edilen bağlantının uzak IP'si (hatada `""`) |
+| `socket_close(fd)` | Bir tanımlayıcıyı kapatır |
+
+## Sunucu
 
 ```tulpar
-// TCP sunucusu oluştur
-int sunucu_fd = socket_server("127.0.0.1", 8080);
-print("Sunucu 8080 portunda dinliyor...");
+int sunucu = socket_server("127.0.0.1", 8080);
+print("8080 dinleniyor");
 
 while (true) {
-    // Bağlantı kabul et
-    int istemci_fd = socket_accept(sunucu_fd);
-    
-    // Veri al
-    str veri = socket_receive(istemci_fd, 1024);
-    print("Alınan:", veri);
-    
-    // Yanıt gönder
-    socket_send(istemci_fd, "Mesaj alındı!");
-    
-    // Bağlantıyı kapat
-    socket_close(istemci_fd);
+    int istemci = socket_accept(sunucu);
+    str mesaj = socket_receive(istemci, 1024);
+    print(socket_peer_ip(istemci), ":", mesaj);
+    socket_send(istemci, "Mesaj alındı!");
+    socket_close(istemci);
 }
 ```
 
-## İstemci Oluşturma
+`socket_peer_ip` kayıt tutmak ya da hız sınırlamak için kullanışlıdır;
+Wings/router yığını bunu istekte `_request["remote_addr"]` olarak zaten
+verir.
+
+## İstemci
 
 ```tulpar
-// Socket oluştur
-int soket = socket_create();
+int fd = socket_client("127.0.0.1", 8080);
+if (fd < 0) {
+    print("bağlanılamadı");
+} else {
+    socket_timeout(fd, 2000);              // sonsuza dek bekleme
+    socket_send(fd, "Merhaba Sunucu!");
+    print("yanıt:", socket_receive(fd, 1024));
+    socket_close(fd);
+}
+```
 
-// Sunucuya bağlan
-socket_connect(soket, "127.0.0.1", 8080);
+## İkisi bir programda
 
-// Veri gönder
-socket_send(soket, "Merhaba Sunucu!");
+Bir sunucu thread'i ve onunla konuşan bir istemci:
 
-// Yanıt al
-str yanit = socket_receive(soket, 1024);
-print("Sunucudan:", yanit);
+```tulpar
+func bir_kez_sun(int port): int {
+    int srv = socket_server("127.0.0.1", port);
+    int c = socket_accept(srv);
+    str mesaj = socket_receive(c, 1024);
+    socket_send(c, "yanki: " + mesaj);
+    socket_close(c);
+    socket_close(srv);
+    return 0;
+}
 
-// Kapat
-socket_close(soket);
+int t = thread_create(bir_kez_sun, 18080);
+sleep(200);                                 // sunucu başlasın
+
+int fd = socket_client("127.0.0.1", 18080);
+socket_send(fd, "selam");
+print(socket_receive(fd, 1024));            // yanki: selam
+socket_close(fd);
+thread_join(t);
 ```

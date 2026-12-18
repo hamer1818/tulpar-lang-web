@@ -7,9 +7,7 @@ import TulparPlayground from '../../../../components/TulparPlayground.astro';
 
 ## If-Else İfadeleri
 
-<TulparPlayground
-	title="If / Else"
-	code={String.raw`int yas = 18;
+export const example1 = String.raw`int yas = 18;
 
 if (yas >= 18) {
     print("Yetişkin");
@@ -20,7 +18,11 @@ if (yas >= 18) {
 // Mantıksal operatörler
 if (yas >= 18 && yas < 65) {
     print("Çalışma çağında");
-}`}
+}`;
+
+<TulparPlayground
+	title="If / Else"
+	code={example1}
 />
 
 ## Ternary (Üçlü) Operatör
@@ -30,9 +32,7 @@ atama, fonksiyon argümanı veya `return` içinde tek satırda kullanılır. Yal
 seçilen dal değerlendirilir (tembel), bu yüzden seçilmeyen daldaki bir yan etki
 asla tetiklenmez.
 
-<TulparPlayground
-	title="Ternary"
-	code={String.raw`int yas = 20;
+export const example2 = String.raw`int yas = 20;
 str durum = yas >= 18 ? "yetişkin" : "çocuk";
 print(durum);                        // yetişkin
 
@@ -44,7 +44,11 @@ print(grade(85));                    // B
 
 // Fonksiyon argümanı içinde tek satırda
 func mutlak(int n) { return n < 0 ? 0 - n : n; }
-print(mutlak(0 - 42));               // 42`}
+print(mutlak(0 - 42));               // 42`;
+
+<TulparPlayground
+	title="Ternary"
+	code={example2}
 />
 
 Diğer tüm operatörlerden (`&&` / `||` dahil) daha gevşek bağlar; yani
@@ -53,22 +57,22 @@ Diğer tüm operatörlerden (`&&` / `||` dahil) daha gevşek bağlar; yani
 
 ## While Döngüsü
 
-<TulparPlayground
-	title="While Döngüsü"
-	code={String.raw`int i = 0;
+export const example3 = String.raw`int i = 0;
 while (i < 10) {
     print(i);
     i++;
-}`}
+}`;
+
+<TulparPlayground
+	title="While Döngüsü"
+	code={example3}
 />
 
 ## For Döngüsü
 
 Tulpar hem C tarzı for döngülerini hem de for-each döngülerini destekler:
 
-<TulparPlayground
-	title="For Döngüleri"
-	code={String.raw`// C tarzı for döngüsü
+export const example4 = String.raw`// C tarzı for döngüsü
 for (int i = 0; i < 10; i++) {
     print("i =", i);
 }
@@ -76,8 +80,33 @@ for (int i = 0; i < 10; i++) {
 // Range ile for-each
 for (i in range(10)) {
     print("i =", i);
-}`}
+}`;
+
+<TulparPlayground
+	title="For Döngüleri"
+	code={example4}
 />
+
+`for (x in dizi)` bir dizinin elemanlarını dolaşır:
+
+```tulpar
+str[] isimler = ["Ada", "Linus"];
+for (n in isimler) {
+    print(n);
+}
+```
+
+## Break ve continue
+
+`break` en içteki döngüden çıkar; `continue` bir sonraki tura geçer:
+
+```tulpar
+for (int i = 0; i < 10; i++) {
+    if (i == 2) { continue; }   // 2'yi atla
+    if (i == 5) { break; }      // 5'te dur
+    print(i);                   // 0 1 3 4
+}
+```
 
 ## Match İfadeleri
 
@@ -87,9 +116,7 @@ Her kol `desen => gövde` şeklindedir; `_` her şeyi yakalayan joker desendir.
 Kollar tek literal, `|`-alternatifler ve kapsayıcı `lo .. hi` aralıklarını
 destekler.
 
-<TulparPlayground
-	title="İfade olarak match"
-	code={String.raw`func not_harfi(int puan) {
+export const example5 = String.raw`func not_harfi(int puan) {
     return match puan {
         90 => "A",
         80 => "B",
@@ -99,15 +126,17 @@ destekler.
 }
 
 print(not_harfi(90));   // A
-print(not_harfi(55));   // F  (hiçbir literal eşleşmedi, _ koluna düştü)`}
+print(not_harfi(55));   // F  (hiçbir literal eşleşmedi, _ koluna düştü)`;
+
+<TulparPlayground
+	title="İfade olarak match"
+	code={example5}
 />
 
 Desenler bir değer kümesini veya bir aralığı eşleştirebilir. Subject bir kez
 değerlendirilir ve eşleşen ilk kol kazanır:
 
-<TulparPlayground
-	title="Alternatifler ve aralıklar"
-	code={String.raw`func kova(int n) {
+export const example6 = String.raw`func kova(int n) {
     return match n {
         0          => "sıfır",
         1 | 2 | 3  => "küçük",
@@ -118,23 +147,66 @@ değerlendirilir ve eşleşen ilk kol kazanır:
 
 print(kova(2));    // küçük
 print(kova(15));   // orta
-print(kova(99));   // büyük`}
+print(kova(99));   // büyük`;
+
+<TulparPlayground
+	title="Alternatifler ve aralıklar"
+	code={example6}
 />
 
 `match` statement konumunda blok kollarıyla da çalışır; subject herhangi bir
 ifade olabilir (int, string veya bool):
 
-<TulparPlayground
-	title="Statement konumunda match"
-	code={String.raw`str komut = "stop";
+export const example7 = String.raw`str komut = "stop";
 match komut {
     "go"   => { print("hareket ediyor"); },
     "stop" => { print("durduruldu"); },
     _      => { print("boşta"); }
-}`}
+}`;
+
+<TulparPlayground
+	title="Statement konumunda match"
+	code={example7}
 />
 
-:::note
-v1 desenleri skaler değerleri (int / string / bool) eşleştirir. Struct/dizi
-destructuring desenleri sonraki bir sürüm için planlanıyor.
-:::
+## Ayrıştırma desenleri
+
+Bir kol bir struct'ı, diziyi ya da nesneyi parçalarına da ayırabilir. Böyle
+bir desenin içinde sabit değer eşleşmelidir, çıplak bir ad değeri **bağlar**,
+`_` ise yok sayar:
+
+```tulpar
+struct Nokta { int x; int y; }
+
+func nerede(Nokta p): str {
+    return match p {
+        Nokta{x: 0, y: 0} => "başlangıç noktası",
+        Nokta{x: 0, y}    => "y ekseninde, " + toString(y),
+        Nokta{x, y: 0}    => "x ekseninde, " + toString(x),
+        _                 => "başka bir yerde"
+    };
+}
+
+Nokta b = { x: 0, y: 5 };
+print(nerede(b));                 // y ekseninde, 5
+
+func anlat(int[] xs): str {
+    return match xs {
+        []             => "boş",
+        [tek]          => "tek: " + toString(tek),
+        [ilk, ..kalan] => "ilk " + toString(ilk) + ", " + toString(length(kalan)) + " tane daha"
+    };
+}
+print(anlat([1, 2, 3]));          // ilk 1, 2 tane daha
+
+json kullanici = {"ad": "Ada", "rol": "admin"};
+print(match kullanici {
+    {rol: "admin", ad} => ad + " bir yönetici",
+    {ad}               => ad,
+    _                  => "?"
+});                               // Ada bir yönetici
+```
+
+`..kalan` dizinin geri kalan elemanlarını toplar. `{ad}` gibi bir nesne
+deseni, anahtar varsa eşleşir. Enum üyeleri (`Ekran.MENU`) de desen
+olarak kullanılabilir — bkz. [Enum, Tuple ve Jenerikler](/tr/guide/enums-generics/).

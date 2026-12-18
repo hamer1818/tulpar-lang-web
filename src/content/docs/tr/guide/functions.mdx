@@ -31,9 +31,35 @@ func fibonacci(int n) {
 ## Fonksiyon Çağırma
 
 ```tulpar
-// Fonksiyon çağırma
+func topla(int a, int b) { return a + b; }
+func fibonacci(int n) { if (n <= 1) { return n; } return fibonacci(n - 1) + fibonacci(n - 2); }
+
 int toplam = topla(5, 3);
 int fib = fibonacci(10);
+print(toplam, fib);   // 8 55
+```
+
+- **Eksik kalan sondaki argümanlar** varsayılan `0` değerini alır:
+  `func selamla(str ad, int kez)` için `selamla("ada")` çağrısı `kez = 0`
+  geçirir.
+- **Fazla argümanı** tip denetimi raporlar (`--strict` ile hata).
+- **Aşırı yükleme yoktur**: aynı adla ikinci bir üst düzey fonksiyon
+  tanımlamak derleme hatasıdır.
+- **Dönüş tipi** isteğe bağlıdır: `func topla(int a, int b): int { ... }`
+  bir tane bildirir; bildirilmezse fonksiyon ne döndürüyorsa o döner.
+
+## Değer olarak fonksiyonlar
+
+Fonksiyonun adı bir değerdir. Onu başka bir fonksiyona ver ve
+`call(f, argümanlar...)` ile çağır; `call("ad", argümanlar...)`
+fonksiyonu çalışma anında adıyla arar — işleyici tabloları için kullanışlı.
+
+```tulpar
+func uygula(fn, x) { return call(fn, x); }
+func iki_kat(x) { return x * 2; }
+
+print(uygula(iki_kat, 21));   // 42
+print(call("iki_kat", 4));    // 8
 ```
 
 ## Lambda'lar
@@ -88,8 +114,26 @@ print(tik());   // 2
 print(tik());   // 3
 ```
 
-:::note
-Lambda ve closure'lar AOT yolunda (varsayılan `tulpar run` / `tulpar build`)
-tam desteklenir. Yakalama; parametreler ve yerel değişkenler için herhangi bir
-iç içe derinlikte çalışır.
-:::
+Yakalama; parametreler ve yerel değişkenler için herhangi bir iç içe
+derinlikte çalışır.
+
+### Döngüde kapanışlar
+
+`for` başlığında ya da gövdesinde bildirilen değişken **her turda
+yenidir** (JavaScript'in `let`'i gibi); döngüde üretilen kapanışların her
+biri kendi değerini tutar. Döngüden *önce* bildirilen değişken hepsi
+tarafından paylaşılır:
+
+```tulpar
+var fns = [];
+for (int i = 0; i < 3; i++) { push(fns, () => i * 10); }
+print(call(fns[0]), call(fns[1]), call(fns[2]));   // 0 10 20
+
+int ortak = 0;
+var gs = [];
+for (int j = 0; j < 3; j++) { ortak = j; push(gs, () => ortak); }
+print(call(gs[0]), call(gs[2]));                   // 2 2
+```
+
+Bir nesne alanında saklanan kapanış nokta ile çağrılır —
+`o.isleyici(x)`.

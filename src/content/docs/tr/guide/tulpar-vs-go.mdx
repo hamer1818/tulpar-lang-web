@@ -20,7 +20,7 @@ kütüphanesi HTTP ve JSON'ı içerir ama SQLite, bir ORM ve OpenAPI üretimini
 
 <TulparPlayground
 	title="JSON ve Struct Kullanımı"
-	code={String.raw`arrayJson user = {"name": "Hamza", "age": 27};
+	code={String.raw`json user = {"name": "Hamza", "age": 27};
 
 print(user.name);
 print(user.age);`}
@@ -55,13 +55,15 @@ func main() {
 <TulparTabs>
   <TulparTabItem label="Tulpar" icon="tulpar">
 
-<TulparPlayground
-	title="Diziler ve Döngüler"
-	code={String.raw`arrayInt numbers = [1, 2, 3, 4, 5];
+export const example1 = String.raw`arrayInt numbers = [1, 2, 3, 4, 5];
 
 for (int i = 0; i < length(numbers); i++) {
     print("Item:", numbers[i]);
-}`}
+}`;
+
+<TulparPlayground
+	title="Diziler ve Döngüler"
+	code={example1}
 />
 
   </TulparTabItem>

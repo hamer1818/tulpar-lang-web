@@ -15,12 +15,18 @@ Tulpar supports the following data types:
 | `float` | Floating-point numbers | `float pi = 3.14;` |
 | `str` | UTF-8 strings | `str name = "Hamza";` |
 | `bool` | Boolean values | `bool flag = true;` |
-| `array` | Mixed-type arrays | `array mix = [1, "text", 3.14];` |
-| `arrayInt` | Type-safe integer arrays | `arrayInt nums = [1, 2, 3];` |
-| `arrayFloat` | Type-safe float arrays | `arrayFloat vals = [1.5, 2.5];` |
-| `arrayStr` | Type-safe string arrays | `arrayStr names = ["Ada", "Linus"];` |
-| `arrayBool` | Type-safe boolean arrays | `arrayBool flags = [true, false];` |
-| `arrayJson` | JSON-like objects | `arrayJson obj = {"key": "value"};` |
+| `int[]` | Typed integer array | `int[] nums = [1, 2, 3];` |
+| `float[]` | Typed float array | `float[] vals = [1.5, 2.5];` |
+| `str[]` | Typed string array | `str[] names = ["Ada", "Linus"];` |
+| `bool[]` | Typed boolean array | `bool[] flags = [true, false];` |
+| `array` | Mixed-type array | `array mix = [1, "text", 3.14];` |
+| `json` | Dynamic value: object, array or scalar | `json obj = {"key": "value"};` |
+| `var` / `let` | Type inferred from the initializer | `var n = 7;` |
+
+The older spellings `arrayInt`, `arrayFloat`, `arrayStr`, `arrayBool` and
+`arrayJson` are still accepted. Structs, enums, tuples and generics have
+their own pages: [Structs & Methods](/guide/structs/) and
+[Enums, Tuples & Generics](/guide/enums-generics/).
 
 ## Variables and Constants
 
@@ -43,17 +49,27 @@ x++;      // x = 31
 x--;      // x = 30`}
 />
 
+A `const` binding cannot be reassigned — the compiler rejects it:
+
+```tulpar
+const LIMIT = 100;
+const str GREETING = "hi";
+print(LIMIT, GREETING);
+```
+
 ## Number Literals
 
-Integers can be written in four bases. Underscores are not allowed —
+Integers can be written in three bases. Underscores are not allowed —
 keep large numbers readable with comments instead.
 
 | Form | Example | Decimal value |
 |------|---------|---------------|
 | Decimal | `255` | 255 |
 | Hexadecimal | `0xFF` | 255 |
-| Octal | `0o755` | 493 |
 | Binary | `0b1010` | 10 |
+
+There is no octal literal: `0o755` is a syntax error, and a leading zero
+is still decimal (`0755` is 755).
 
 Floating-point numbers accept the standard C-style forms:
 
@@ -68,7 +84,7 @@ clamped to `INT64_MAX` (2^63 − 1).
 
 ## Strings & interpolation
 
-Strings are UTF-8 and concatenate with `+`. When either side of `+` is a
+Strings are immutable UTF-8 and concatenate with `+`. When either side of `+` is a
 string, the other operand is coerced to its text form automatically —
 `"count: " + 5` is `"count: 5"`, no `toString()` needed.
 
@@ -106,35 +122,74 @@ unless noted.
 
 | Tier | Operators | Associativity |
 |------|-----------|---------------|
-| 1 (lowest) | `=` `+=` `-=` `*=` `/=` | right |
-| 2 | `\|\|` | left |
-| 3 | `&&` | left |
-| 4 | `==` `!=` | left |
-| 5 | `<` `>` `<=` `>=` | left |
-| 6 | `+` `-` (binary) | left |
-| 7 | `*` `/` `%` | left |
-| 8 | `-` (unary), `!` | right |
-| 9 (highest) | `++` `--` (postfix), `()` call, `[]` index, `.` member | left |
+| 1 (lowest) | `=` `+=` `-=` `*=` `/=` `%=` `<<=` `>>=` `&=` `\|=` `^=` | right |
+| 2 | `c ? a : b` (ternary) | right |
+| 3 | `\|\|` | left |
+| 4 | `&&` | left |
+| 5 | `\|` | left |
+| 6 | `^` | left |
+| 7 | `&` | left |
+| 8 | `==` `!=` | left |
+| 9 | `<` `>` `<=` `>=` | left |
+| 10 | `<<` `>>` | left |
+| 11 | `+` `-` (binary) | left |
+| 12 | `*` `/` `%` | left |
+| 13 | `-` (unary), `!`, `~` | right |
+| 14 (highest) | `++` `--` (postfix), `()` call, `[]` index, `.` member | left |
+
+`&&` and `||` short-circuit. Note that shifts bind **looser** than
+addition, so `1 << 2 + 1` is `1 << 3`. `x++` is an expression that
+yields the old value. Integer division `int / int` truncates toward
+zero.
+
+```tulpar
+int a = 6;
+print(a > 3 ? "big" : "small");   // big
+print(a & 3, a | 1, a ^ 2, ~a);   // 2 7 4 -7
+print(a << 2, a >> 1);            // 24 3
+print(1 << 2 + 1);                // 8
+print(7 / 2, 7 % 3);              // 3 1
+```
 
 Use parentheses when in doubt — they read better than relying on
 precedence rules across more than one tier:
 
 ```tulpar
+int a = 1; int b = 2; int c = 3;
 // Both compile, but the parenthesised form is clearer.
-int score = a + b * c;        // = a + (b * c)
-int score = a + (b * c);
+int score1 = a + b * c;        // = a + (b * c)
+int score2 = a + (b * c);
 ```
+
+## Turkish keywords
+
+Every keyword has Turkish equivalents, so a program can be written
+entirely in Turkish. Both spellings are reserved — neither can be used
+as a variable name.
+
+```tulpar
+değişken sayac = 0;
+iken (sayac < 3) { sayac++; }
+eğer (sayac == 3) { print("tamam"); } yoksa { print("hata"); }
+
+fonksiyon kare(int n): int { döndür n * n; }
+print(kare(4));   // 16
+```
+
+The full table is in the [Language Reference](/reference/language/#keywords).
 
 ## Comments
 
 Tulpar supports single-line and multi-line comments:
 
-<TulparPlayground
-	title="Comments"
-	code={String.raw`// Single-line comment
+export const example1 = String.raw`// Single-line comment
 
 /*
  Multi-line
  block comment
-*/`}
+*/`;
+
+<TulparPlayground
+	title="Comments"
+	code={example1}
 />

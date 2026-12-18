@@ -59,6 +59,53 @@ parametre almayan bir handler da çalışır:
 | `headers`  | `json`| Header haritası (case-sensitive).     |
 | `body`     | `str` | Ham body byte'ları, length-bounded.   |
 
+Her HTTP fiilinin aynı biçimde bir kayıt çağrısı var: `get`, `post`,
+`put`, `patch`, `delete` (ya da `del`), `head` ve `options`.
+
+Path parametreleri metindir. Tipli okuyucular onları bir yedek değerle
+çevirir — [query okuyucuları](#tipli-query-parametreleri) gibi:
+
+```tulpar
+func show_user(req) {
+    int id = param_int(req, "id", 0);    // "/users/7" → 7, "/users/x" → 0
+    return {"id": id};
+}
+```
+
+`param(req, ad, yedek)` ve `param_bool(req, ad, yedek)` metin ve mantıksal
+biçimlerdir. `req` ilk argüman olduğu için hepsi metot olarak da
+yazılabilir: `req.param_int("id", 0)`.
+
+## Modelden CRUD (`resource`)
+
+`resource(yol, Model)` bir [ORM modeli](/tr/ecosystem/orm/) için beş CRUD
+route'unu kaydeder; istek doğrulaması modelin şemasından türetilir:
+
+```tulpar
+import "wings";
+import "orm";
+
+database("notlar.db");
+json Not = model("notlar", {"id": "pk", "baslik": "str!", "bitti": "bool"});
+
+resource("/notlar", Not);
+serve();
+```
+
+| Route | Aksiyon | Yanıt |
+|-------|---------|-------|
+| `GET /notlar` | `index` | `{"data": [...], "count": n}` |
+| `GET /notlar/:id` | `show` | Satır ya da `404` |
+| `POST /notlar` | `create` | Yeni satır |
+| `PUT /notlar/:id` | `update` | Güncellenen satır |
+| `DELETE /notlar/:id` | `destroy` | `204` |
+
+Şemada `!` ile işaretli alanlar `POST` ve `PUT`'ta zorunludur; birini
+eksik ya da yanlış tipte gönderen gövde, hatalı alanları listeleyen bir
+`422` alır. Şemada olmayan anahtarlar atılır. Daha az route kaydetmek
+için üçüncü argüman olarak `{"only": ["index", "show"]}` ya da
+`{"except": ["destroy"]}` verin.
+
 ## Middleware (`use`)
 
 `use("fn_name")` ile global bir middleware kaydet. Kaydedilen her
@@ -129,25 +176,39 @@ depends("current_user");
 Çözülen değerler thread-local bir depoda durur, böylece `listen_pool` /
 `listen_async` altında eşzamanlı istekler arasında sızmaz.
 
-## Tek-thread vs multi-thread
+## Dinleyici seçimi
+
+Çoğu uygulamanın ihtiyacı tek bir çağrıdır, `serve()`:
 
 ```tulpar
-listen(8080);          // tek accept loop, her bağlantıda keep-alive
-listen_async(8080);    // bağlantı başına thread, paralel recv/send
+serve();            // port 8484, tek thread
+serve(8080);        // açık port
+serve(8080, 4);     // 4 işçi thread (listen_pool(8080, 4) ile aynı)
 ```
 
-`listen()` test edilmiş tek-thread sunucu: kabul edilen her socket'te
-çoklu keep-alive request'i seri serve eder. **En düşük request-başı
-latency'ye** (~0.22 ms p50) sahip ama seri bir accept döngüsü olduğundan
-eşzamanlı keep-alive bağlantılarını serileştirir — ham throughput için
-`listen_pool` tercih et (Go `net/http`'yi geçiyor). Tam karşılaştırma
-için [Benchmark](/tr/ecosystem/benchmarks/) sayfasına bak.
+Altında doğrudan seçebileceğin dört dinleyici kipi var:
 
-`listen_async()` her TCP bağlantısı için detached worker spawn'lar.
-Her worker kendi `recv` / parse / `send`'ini paralel yapar; handler
-dispatch `_wings_handler_mu` mutex'i altında serileşir (LLVM
-thread-local global'leri inene kadar). Kazanç: paralel accept ve
-çoklu keep-alive bağlantısı eşzamanlı serve.
+| Çağrı | Model | En uygun olduğu yer |
+|-------|-------|---------------------|
+| `listen(port)` | Tek accept döngüsü; her bağlantıda keep-alive | En düşük istek gecikmesi, basit uygulamalar |
+| `listen_pool(port, n)` | Önceden başlatılmış `n` işçi thread | Sürekli yüksek verim |
+| `listen_async(port)` | Kabul edilen her bağlantıya bir thread | Kısa bağlantı patlamaları |
+| `listen_evented(port)` | `poll()` ile çoğullanan olay döngü(ler)i | Çok sayıda boşta keep-alive bağlantı (panolar, sohbet) — sınırlı bellek, bağlantı başına thread yok |
+
+`listen()` kabul ettiği her sokette birden çok keep-alive isteğe hizmet
+eder, ama yeni bağlantılar mevcut bağlantı `accept()`'e dönene kadar
+bekler; eşzamanlı istemciler sırayla karşılanır. Ham verim için
+`listen_pool`'u tercih et; ölçülmüş sayılar için
+[Benchmark'lar](/tr/ecosystem/benchmarks/) sayfasına bak.
+
+`listen_evented` varsayılan olarak tek olay döngüsü çalıştırır.
+`evented_workers(n)` (ya da `TULPAR_WINGS_WORKERS=n`) dinleyen soketi
+paylaşan `n` döngü çalıştırır — çekirdek başına bir tane; route'lar ve
+sayaçlar ortaktır, her döngü kendi kabul ettiği bağlantıların sahibidir.
+
+Çok thread'li kiplerde her işçinin kendi bellek arenası ve istek başına
+durumu vardır; route'lar ve sayaçlar ortaktır. Bir global değişkene yazan
+işleyici yine bir [mutex ya da atomik](/tr/guide/concurrency/) ister.
 
 ## Otomatik route'lar
 
@@ -188,6 +249,8 @@ direkt tüketir.
 ## Structured logging
 
 ```tulpar
+str email = "a@b.c";
+int code = 502;
 log_info("kullanıcı kayıt oldu: " + email);
 log_error("ödeme başarısız: " + toString(code));
 ```
@@ -223,7 +286,27 @@ Mevcut: `ok(data)`, `created(data)` (201), `no_content()` (204),
 `bad_request(msg)` (400), `unauthorized(msg)` (401), `forbidden(msg)`
 (403), `not_found(msg)` (404), `conflict(msg)` (409), `server_error(msg)`
 (500). Hata helper'ları ortak `{"error": msg}` gövdesi paylaşır.
-`text(body)` düz metin döner; `with_status(data, code)` herhangi bir kod.
+
+| Helper | Yanıt |
+|--------|-------|
+| `text(govde)` | `text/plain` |
+| `html(govde)` | `text/html` |
+| `render(sablon, degerler)` | Her `{{anahtar}}` yerine `degerler[anahtar]` konmuş şablon — `html()`'e verin |
+| `redirect(url)` / `redirect_status(url, kod)` | `Location` başlığıyla `302` (ya da `kod`) |
+| `with_status(data, kod)` | Herhangi bir durum kodu |
+| `with_headers(data, basliklar)` | Yanıt başlıkları ekler |
+
+```tulpar
+func home(req) {
+    str sayfa = render("<h1>{{baslik}}</h1><p>Merhaba {{ad}}!</p>",
+                       {"baslik": "Wings", "ad": "Ada"});
+    return html(sayfa);
+}
+
+func notlari_listele(req) {
+    return with_headers({"data": []}, {"X-Total-Count": "0"});
+}
+```
 
 ## İstek gövdesini okuma
 
@@ -246,13 +329,14 @@ path yakalamaları), `query`, `headers`, `cookies`, `body` (ham), ve
 
 ## İstek gövdesini doğrulama
 
-Bir route'u kaydettikten hemen sonra `body_schema()` ile şema iliştir. Gövde
+Bir route'u kaydettikten hemen sonra `accepts()` ile şema iliştir
+(`body_schema()` eski adıdır, hâlâ çalışır). Gövde
 handler **çalışmadan önce** kontrol edilir — geçersiz gövde koduna hiç
 ulaşmaz ve tüm hatalı alanları listeleyen otomatik bir `422` alır:
 
 ```tulpar
 post("/users", create_user);
-body_schema({"name": "str", "age?": "int"});   // sonda ? = opsiyonel
+accepts({"name": "str", "age?": "int"});   // sonda ? = opsiyonel
 ```
 
 ```
@@ -286,15 +370,16 @@ aksi halde fallback'e düşer.
 
 ## Response model (çıktı şekillendirme)
 
-`body_schema()`'nın simetrik karşılığı: en son kaydedilen route'a bir şema
+`accepts()`'in simetrik karşılığı `returns()` (eski adı `response_model()`):
+en son kaydedilen route'a bir şema
 iliştirerek **başarılı çıktıyı** yalnızca bildirilen alanlara filtreler.
 Listelenmeyen her şey (bir `password_hash`, bir `_internal` bayrağı)
 serileştirmeden önce düşürülür, böylece bir handler tüm satırını sır
 sızdırmadan dönebilir:
 
 ```tulpar
-get("/users/:id", "show_user");
-response_model({"id": "int", "name": "str"});   // password vb. düşürülür
+get("/users/:id", show_user);
+returns({"id": "int", "name": "str"});   // password vb. düşürülür
 ```
 
 Tek bir obje veya obje dizisi üzerinde çalışır. Hatalar (status ≥ 400)
@@ -328,7 +413,7 @@ doğrudan oku.
 
 `serve()` otomatik olarak **`/docs`** (Swagger UI) ve onu besleyen
 **`/openapi.json`** uçlarını route'larından üreterek bağlar — `:id` path
-param'ları ve her `body_schema()` OpenAPI parametre ve request body'sine
+param'ları ve her `accepts()` OpenAPI parametre ve request body'sine
 dönüşür. Başlık/sürümü `serve()` öncesi `docs_info("Users API", "1.0.0")` ile
 ayarla. Kapatmak için `TULPAR_WINGS_NODOCS=1` ortam değişkeni veya `/docs`'u
 kendin kaydet.
@@ -397,6 +482,106 @@ her şey `application/octet-stream`'e düşer. Binary asset'ler (gömülü NUL'l
 bir PNG) byte-exact round-trip eder, çünkü `read_file` /
 `http_create_response` `strlen` yerine length-tracked çalışır.
 
+## Çerezler ve oturumlar
+
+`cookies(req)` isteğin çerezlerini bir nesne olarak döndürür. Çerez
+yazmak için yanıtı sarın:
+
+| Çağrı | Yaptığı |
+|-------|---------|
+| `set_cookie(res, ad, deger, secenekler)` | `res`'e bir `Set-Cookie` başlığı ekler |
+| `delete_cookie(res, ad)` | Çerezin istemcide süresini bitirir |
+| `set_signed_cookie(res, ad, deger, gizli, secenekler)` | HMAC-SHA256 imzalı çerez |
+| `get_signed_cookie(req, ad, gizli)` | Değer; yoksa ya da kurcalanmışsa `""` |
+
+```tulpar
+str GIZLI = "degistir-beni";
+
+func giris(req) {
+    return set_signed_cookie(ok({"ok": 1}), "uid", "42", GIZLI, {});
+}
+
+func ben_kimim(req) {
+    str uid = get_signed_cookie(req, "uid", GIZLI);   // sahteyse ""
+    if (uid == "") { return unauthorized("önce giriş yapın"); }
+    return {"uid": uid};
+}
+```
+
+İmzalı çerezler `HttpOnly` ve `SameSite=Lax` ile gönderilir. Değer
+çereze uygun olmalı — bir kimlik ya da jeton; `;` ve boşluk olmamalı.
+
+Sunucuda üretilen sayfalar için küçük, bellek içi bir oturum deposu
+var. İstemci yalnız imzalı bir oturum kimliği tutar; veri sunucuda kalır
+ve yeniden başlatmada kaybolur — kalıcı olması gerekeni veritabanına
+yazın.
+
+```tulpar
+func ziyaretler(req) {
+    str sid = session_start(req, GIZLI);           // var olan ya da yeni kimlik
+    int sayi = session_get(sid, "sayi");
+    session_set(sid, "sayi", sayi + 1);
+    return session_attach(ok({"ziyaret": sayi + 1}), sid, GIZLI);
+}
+```
+
+`session_destroy(sid)` bir oturumu bitirir.
+
+## CORS, hız sınırı ve sıkıştırma
+
+Bunları `serve()`'den önce bir kez çağırın:
+
+```tulpar
+cors("https://app.example.com", {"credentials": true});
+rate_limit(100, 60);   // istemci IP'si başına 60 sn'de 100 istek, sonra 429
+gzip(1024);            // 1024 bayt ve üstü yanıtları gzip'le
+```
+
+- **`cors(origin, secenekler)`** varsayılan `*` CORS başlıklarının yerine
+  geçer. `origin` tek bir köken, `"*"` ya da izin verilecek kesin
+  kökenlerden oluşan bir dizidir. `secenekler` anahtarları: `credentials`,
+  `methods`, `headers`, `expose`, `max_age`. Kimlik bilgili istekler belirli
+  bir köken ister — tarayıcılar `*` ile kimlik bilgisini reddeder.
+- **`rate_limit(en_fazla, pencere_sn)`** bir istemci IP'si pencere içinde
+  `en_fazla` isteği aşınca `Retry-After` başlığıyla `429` döner. Sayaçlar
+  bütün işçi thread'lerinde ortaktır. `rate_limit_route(metot, yol,
+  en_fazla, pencere_sn)` tek bir route'u sınırlar; işleyici içinde
+  `limiter_allow(ad, anahtar, en_fazla, pencere_sn)` ve
+  `limiter_reset(ad, anahtar)` özel sınırlar kurar (ör. başarısız girişler).
+- **`gzip(en_az_bayt)`** (eski adı `enable_gzip`) istemci gzip kabul
+  ediyorsa en az `en_az_bayt` (varsayılan 1024) olan yanıtları sıkıştırır.
+  Sıkıştırma gövdeyi küçültmezse düz gövde gönderilir. `cached_get`
+  route'ları hiç sıkıştırılmaz.
+
+## Server-Sent Events
+
+Bir işleyici bağlantıyı devralıp akış yapabilir. Sokete `socket_send` ile
+yazın, sonra `{"_stream": 1}` döndürün ki Wings kendisi bir şey
+göndermesin; işleyici dönünce bağlantı kapanır.
+
+```tulpar
+func olaylar() {
+    int fd = wings_current_fd();
+    socket_send(fd, sse_headers());
+    for (int i = 0; i < 3; i++) {
+        socket_send(fd, sse_event("tick", "{\"n\":" + toString(i) + "}"));
+        sleep(1000);
+    }
+    return {"_stream": 1};
+}
+
+get("/olaylar", olaylar);
+```
+
+```
+$ curl -N localhost:8484/olaylar
+event: tick
+data: {"n":0}
+…
+```
+
+`sse_event("", veri)` adsız bir `message` olayı gönderir.
+
 ## Özel yanıtlar
 
 Varsayılan `200 application/json` + CORS header'ları çoğu durumu karşılar. Düz
@@ -417,10 +602,19 @@ edilecek veri sayar — yani string tekrar JSON olarak sarılır. Yukarıdaki `_
 envelope'unu ya da aşağıdaki streaming desenini kullan.
 :::
 
-Ayrıca **özel header'lara** ihtiyacın olduğunda — örneğin `Content-Disposition`
-indirme dosya adı — tam yanıtı sokete kendin `http_create_response(...)` ile yaz,
-sonra `{"_stream": 1}` dön; böylece Wings wire'ı senin hallettiğini bilir ve
-kendi framing'ini atlar:
+Böyle bir yanıta **özel header** eklemek için — örneğin `Content-Disposition`
+indirme dosya adı — `with_headers` ile sar:
+
+```tulpar
+func dosya_ver(req) {
+    json res = {"_raw": "id,name\n1,Ada\n", "_content_type": "text/csv; charset=utf-8"};
+    return with_headers(res, {"Content-Disposition": "attachment; filename=\"users.csv\""});
+}
+```
+
+Kablodaki baytların tam denetimi gerekiyorsa yanıtı sokete kendin
+`http_create_response(...)` ile yaz, sonra `{"_stream": 1}` dön; böylece
+Wings wire'ı senin hallettiğini bilir ve kendi framing'ini atlar:
 
 ```tulpar
 func download_csv(req) {
@@ -433,8 +627,8 @@ func download_csv(req) {
 ```
 
 `http_create_response(status, content_type, body, headers, keep_alive)` alttaki
-primitif; `wings_current_fd()` aktif istek soketidir. Bu aynı `{"_stream": 1}`
-deseni SSE veya WebSocket upgrade'i de bu şekilde yazılır.
+primitif; `wings_current_fd()` aktif istek soketidir. Aynı `{"_stream": 1}`
+deseni [Server-Sent Events](#server-sent-events) için de kullanılır.
 
 ## HTTPS (Wings TLS)
 
@@ -488,12 +682,13 @@ wings_tls(443,
 
 ### Build gereksinimi
 
-`wings_tls` OpenSSL-tabanlı. Tulpar build'inde
-`find_package(OpenSSL)` başarılı olmalı — Linux için `apt install
-libssl-dev`, MSYS2 Windows için `pacman -S
-mingw-w64-x86_64-openssl`, macOS için `brew install openssl`.
-OpenSSL link edilmemişse `tls_init` 0 döner, `wings_tls` hata
-yazıp socket bind'lamadan çıkar.
+`wings_tls` OpenSSL-tabanlı. Sürüm ikilileri OpenSSL'i statik
+bağlar; HTTPS kutudan çıktığı gibi çalışır. Bu yalnız Tulpar'ı kaynaktan
+derlerken önemlidir: CMake sırasında `find_package(OpenSSL)` başarılı
+olmalı — Linux'ta `apt install libssl-dev`, MSYS2 UCRT64 kabuğunda
+`pacman -S mingw-w64-ucrt-x86_64-openssl`, macOS'ta `brew install openssl`.
+OpenSSL yoksa `tls_init` 0 döner, `wings_tls` hata yazıp socket
+bind'lamadan çıkar.
 
 ### v1'de henüz olmayanlar
 

@@ -36,8 +36,8 @@ runtime resolves it from `tulpar_modules/greeter/greeter.tpr`.
 
 ## Manifest format
 
-`tulpar.toml` is a deliberately tiny TOML subset — string values only,
-top-level keys plus `[registry]` and `[dependencies]` tables.
+`tulpar.toml` is a small TOML subset: strings, integers, booleans and
+arrays of strings, top-level keys plus a fixed set of tables.
 
 ```toml
 name = "my-api"
@@ -45,15 +45,35 @@ version = "0.1.0"
 description = "Tulpar HTTP API example"
 author = "Hamza"
 license = "MIT"
+strict = true                 # type-checker warnings become errors
 
 [registry]
 url = "https://api.pkg.tulparlang.dev"   # the API base; this is also the default
+mirrors = ["https://mirror.example.org"]  # optional read fallbacks
+
+[trust]
+keys = ["ed25519:liGf0L2edgDgbTbZB7giq5R/bYTYMBzQ1NvYg4zEJOo="]
+require_signatures = false
 
 [dependencies]
-wings          = "1.2.3"                       # registry
+wings_jwt      = "1.2.3"                       # registry
 greeter        = "path:../greeter"             # local sibling dir
 lodash         = "url:http://cdn/lodash.tpr"   # single-file URL
 ```
+
+| Table | Keys |
+|-------|------|
+| top level | `name`, `version`, `description`, `author`, `license`, `strict` |
+| `[registry]` | `url`, `mirrors` — see [Mirrors](#mirrors) |
+| `[trust]` | `keys`, `require_signatures` — see [Signing](#signing) |
+| `[dependencies]` | one line per dependency |
+| `[build]` | `target`, `entry`, `output` — see [Targets](/ecosystem/targets/) |
+| `[android]` | app settings — see [Targets](/ecosystem/targets/) |
+| `[ext]` | `paths` — see [Native extensions](/ecosystem/native-extensions/) |
+
+An unknown table or key prints a warning with its line number and is
+skipped; the rest of the file still applies. A malformed line (bad
+quoting, wrong value type) is an error.
 
 ## Version specs
 
@@ -74,8 +94,8 @@ range, then downloads
 
 A registry version spec requires a registry URL — `[registry] url = "..."`
 in the manifest, the `--registry` flag, or the `TULPAR_REGISTRY` env var
-(default `https://api.pkg.tulparlang.dev`). `https://` URLs require Tulpar to
-be built with OpenSSL (`pacman -S mingw-w64-x86_64-openssl` on MSYS2).
+(default `https://api.pkg.tulparlang.dev`). `https://` works with the
+release binaries; a Tulpar built from source needs OpenSSL for it.
 
 ## Lockfile
 
@@ -87,32 +107,41 @@ to your manifest:
 # DO NOT EDIT. Commit alongside tulpar.toml so re-installs are reproducible.
 
 [resolved]
-wings   = "https://api.pkg.tulparlang.dev/v1/packages/wings/versions/1.2.3/source"
-greeter = "path:../greeter"
-lodash  = "url:http://cdn/lodash.tpr"
+wings_jwt = "https://api.pkg.tulparlang.dev/v1/packages/wings_jwt/versions/1.2.3/source"
+greeter   = "path:../greeter"
+lodash    = "url:http://cdn/lodash.tpr"
+
+[checksums]
+wings_jwt = "<sha256>"
+lodash    = "<sha256>"
+
+[signatures]
+wings_jwt = "ed25519:liGf0L2edgDgbTbZB7giq5R/bYTYMBzQ1NvYg4zEJOo="
 ```
 
-The lockfile records the **fully resolved URL or path** plus a **SHA-256**
-of the downloaded bytes for each dependency, so a re-install on another
-machine fetches the exact same bytes — even if the registry's `latest`
-pointer moves. A re-install that finds the same URL serving a different
-SHA-256 than the lockfile records is refused rather than silently
-overwritten.
+- `[resolved]` — the exact URL or path each dependency came from.
+- `[checksums]` — the SHA-256 of the downloaded bytes, for registry and
+  `url:` dependencies. A re-install that gets different bytes from the
+  same URL is refused rather than silently overwritten. `path:`
+  dependencies have no checksum.
+- `[signatures]` — only when [signing](#signing) is on: the key that
+  verified each package.
+
+A range such as `^1.2.0` stays on the locked version as long as that
+version still satisfies it, so a new release on the registry does not
+change your build. `tulpar pkg install --update` re-resolves every range
+to its newest match and rewrites the lockfile. Installed packages are
+cached: when the files in `tulpar_modules/` still match the lockfile,
+nothing is downloaded again.
 
 ## Module resolution
 
-When the AOT compiler sees `import "name"`, it tries (in order):
-
-1. The embedded standard library (`wings`, `router`, `http_client`, `orm`, `test`, …).
-2. A bundle-local sibling — `<importing-file's-dir>/name.tpr` — so a multi-file package's internal imports resolve to its own files.
-3. The literal path `./name`.
-4. The literal path with `.tpr` appended (`./name.tpr`).
-5. `./tulpar_modules/<name>/<name>.tpr` — the vendored entry-point convention.
-6. `./tulpar_modules/<name>.tpr` — single-file vendor.
-
-That ordering means the embedded stdlib names (`wings`, `orm`, …) always win
-— you can't shadow `wings` with a local `wings.tpr` — and a vendored package
-in `tulpar_modules/` is the fallback for everything else.
+`import "name"` looks in the standard library and in loaded native
+extensions first, then next to the importing file, then in the working
+directory, and finally in `tulpar_modules/name/name.tpr` and
+`tulpar_modules/name.tpr` — where `pkg install` puts dependencies. The
+full order is on the [Modules](/guide/modules/) page. A standard-library
+name such as `wings` always wins: a package cannot shadow it.
 
 ## Subcommands
 
@@ -122,10 +151,54 @@ in `tulpar_modules/` is the fallback for everything else.
 | `tulpar pkg list`                      | Print package metadata + dependencies.                       |
 | `tulpar pkg add <name>[@<ver-spec>]`   | Add or update a manifest dependency line.                    |
 | `tulpar pkg remove <name>`             | Drop a manifest dependency line.                             |
-| `tulpar pkg install`                   | Vendor every dep into `tulpar_modules/` + write `tulpar.lock`. |
+| `tulpar pkg install [--update]`        | Vendor every dep into `tulpar_modules/` + write `tulpar.lock`; `--update` re-resolves ranges. |
 | `tulpar pkg search <query>`            | Search the registry catalog by name/description.            |
 | `tulpar pkg info <name>`               | Print a package's registry metadata + published versions.   |
-| `tulpar pkg publish [--dry-run]`       | Bundle the project's sources and POST them to the registry. |
+| `tulpar pkg publish [--dry-run] [--sign <key>]` | Bundle the project's sources and POST them to the registry. |
+| `tulpar pkg keygen <key-file>`         | Create an Ed25519 key pair; prints the public key.          |
+| `tulpar pkg sign <file> --key <key-file>` | Write `<file>.sig`.                                      |
+| `tulpar pkg verify <file> <sig> <public-key>` | Check a signature (exit 1 if it does not verify).    |
+
+## Signing
+
+Packages can be signed with Ed25519. The author makes a key once:
+
+```bash
+tulpar pkg keygen my.key
+# ed25519:liGf0L2edgDgbTbZB7giq5R/bYTYMBzQ1NvYg4zEJOo=   ← public key, share it
+```
+
+Keep `my.key` secret. Sign a file with `tulpar pkg sign lib.tpr --key
+my.key` (writes `lib.tpr.sig`), or sign while publishing with
+`tulpar pkg publish --sign my.key` — the registry then serves the
+signature next to the source.
+
+Users list the public keys they trust in `tulpar.toml`:
+
+```toml
+[trust]
+keys = ["ed25519:liGf0L2edgDgbTbZB7giq5R/bYTYMBzQ1NvYg4zEJOo="]
+require_signatures = true
+```
+
+With `[trust] keys` set, `pkg install` fetches `<url>.sig` for every
+`url:` and registry dependency and checks it against those keys:
+
+- a signature that does not verify is an error;
+- a missing signature is an error only with `require_signatures = true`;
+- the key that verified each package is recorded in `tulpar.lock`
+  under `[signatures]`.
+
+`path:` dependencies are local and are not checked.
+
+## Mirrors
+
+`[registry] mirrors` lists read-only fallback registries. When the
+primary `url` cannot be reached or answers with a non-2xx status,
+`install`, `search` and `info` try the mirrors in order; the first 2xx
+wins and the lockfile records which one served each package. A mirror
+must serve the same bytes for the same `name@version` — a different
+SHA-256 is refused. `publish` only ever goes to `url`.
 
 ## Publishing
 
@@ -257,4 +330,3 @@ the bundle without a token.
 
 - Private-repo publishing (token-scoped fetch).
 - Multi-file packages from a repo (tarball extract).
-- Package signing (the lockfile already records a SHA-256 per dependency).

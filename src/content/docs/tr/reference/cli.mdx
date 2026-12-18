@@ -1,6 +1,6 @@
 ---
 title: CLI Referansı
-description: Her tulpar komutu ve bayrağı — çalıştır, build, fmt, pkg, lsp, version, update, help.
+description: Her tulpar komutu, bayrağı ve ortam değişkeni — çalıştır, build, hedefler, fmt, typecheck, analyze, doc, bindgen, pkg, cache, lsp, debug, update.
 ---
 
 `tulpar` ikilisi derleyiciyi, çalışma zamanını, paket yöneticisini,
@@ -14,11 +14,13 @@ toplar. Bu sayfa kapsamlı referanstır; daha samimi bir giriş için
 tulpar <kaynak.tpr>          # AOT derle + çalıştır (native hız)
 ```
 
-`tulpar` artık **yalnızca AOT** çalışır (v3.0.0'dan beri): LLVM
-pipeline'ını çalıştırır (LLVM → native ikili → exec) ve başka bir
-yürütme yolu yoktur. AOT hatası (parse, codegen veya eksik clang /
-runtime arşivi) sert hatadır — yani "çalıştı" her zaman native ikilinin
-çalıştığı anlamına gelir.
+`tulpar` artık **yalnızca AOT** çalışır (v3.0.0'dan beri): programı tip
+denetiminden geçirir, LLVM pipeline'ını çalıştırır (LLVM → native ikili →
+exec) ve başka bir yürütme yolu yoktur. AOT hatası (parse, codegen veya
+eksik clang / runtime arşivi) sert hatadır — yani "çalıştı" her zaman
+native ikilinin çalıştığı anlamına gelir. Kaynak dosyadan sonraki
+argümanlar programa geçer; programın çıkış kodu `tulpar`'ın çıkış kodu
+olur.
 
 :::note[v3.0.0'da kaldırıldı]
 Bytecode **VM** ve **REPL** kaldırıldı; Tulpar tek AOT yolu modelini
@@ -35,15 +37,43 @@ tulpar build <kaynak.tpr> [çıktı_adı]
 
 Varsayılan run yoluyla aynı, ama üretilen ikiliyi `çıktı_adı`
 konumunda **saklar** (verilmezse `<kaynak>`'in `.tpr`'siz hâli).
-Sonraki `tulpar build` çağrıları çıktı kaynaktan ve sürücüden
-yeniyse derlemeyi atlar. Yeniden derlemeye zorlamak için
-`TULPAR_AOT_NOCACHE=1` ayarlayın.
+
+### Derleme önbelleği
+
+Hem `tulpar dosya.tpr` hem `tulpar build`, çıktıyı etkileyen hiçbir şey
+değişmediyse derlemeyi atlar. Önbellek **içerik adreslidir**: anahtarı
+programı ve içe aktardığı her modülü, derleyici ve runtime sürümlerini,
+hedefi ve ilgili `TULPAR_*` ayarlarını kapsar — dosya zaman damgalarını
+değil. Derlenen programlar `~/.cache/tulpar`'da durur (`TULPAR_CACHE_DIR`
+değiştirir); 512 MB ile sınırlıdır ve en az kullanılan önce atılır
+(`TULPAR_CACHE_MAX_MB`).
+
+```bash
+tulpar cache info     # konum, boyut, durum
+tulpar cache clean    # boşalt
+tulpar cache dir      # dizini yazdır
+```
+
+Tek bir çalıştırmada önbelleği atlamak için `TULPAR_AOT_NOCACHE=1`
+ayarlayın.
 
 ```bash
 tulpar build merhaba.tpr           # ./merhaba üretir (Windows'ta ./merhaba.exe)
 tulpar build merhaba.tpr uygulamam # ./uygulamam üretir
 TULPAR_AOT_NOCACHE=1 tulpar build merhaba.tpr   # her zaman derle
 ```
+
+### Diğer hedefler
+
+```bash
+tulpar build --target=web oyun.tpr cikti      # WebAssembly + HTML sayfası
+tulpar build --target=android app.tpr cikti   # Android uygulaması (NativeActivity)
+tulpar build --apk app.tpr                    # tek komutta imzalı APK
+tulpar build --aab app.tpr                    # Play Store uygulama paketi
+```
+
+Her birinin gerektirdiği araçlar ve `tulpar.toml` ayarları için
+[Derleme Hedefleri (Web ve Android)](/tr/ecosystem/targets/) sayfasına bakın.
 
 
 ## Formatlayıcı
@@ -54,14 +84,35 @@ tulpar fmt <kaynak.tpr>
 
 Kaynağı normalleştirilmiş girinti ve operatör boşluklarıyla yeniden
 yazar. Idempotent (iki kez çalıştırmak bir kezle aynı çıktıyı verir).
-Yapılandırma dosyası yok — kurallar gömülü.
+Yapılandırma dosyası yok — kurallar gömülü. `--write` dosyayı yerinde
+yeniden yazar.
+
+## Analiz ve belgeleme araçları
+
+```bash
+tulpar typecheck app.tpr        # yalnız statik tip denetimi; sorun varsa çıkış 1
+tulpar analyze app.tpr          # bellek ayırma raporu (@no_alloc kuralı) + hızlı yol ipuçları
+tulpar doc app.tpr              # belge yorumlarından Markdown referansı
+tulpar --profile app.tpr        # fonksiyon başına süre / çağrı / arena raporuyla çalıştır
+tulpar bindgen lib.h --lib demo -o demo.json   # C başlığından eklenti manifesti
+```
+
+Bkz. [Araçlar](/tr/ecosystem/tooling/#diğer-yerleşik-araçlar) ve
+[Yerel Eklentiler](/tr/ecosystem/native-extensions/).
 
 ## Paket yöneticisi
 
 ```bash
 tulpar pkg init                  # cwd'de yeni bir tulpar.toml oluştur
 tulpar pkg add <isim>            # bağımlılık ekle
+tulpar pkg remove <isim>         # bağımlılığı çıkar
 tulpar pkg install               # tulpar.toml'daki her şeyi yükle
+tulpar pkg install --update      # aralıkları yeniden çöz, kilit dosyasını tazele
+tulpar pkg list                  # kurulu paketleri göster
+tulpar pkg search [metin]        # registry'de ara
+tulpar pkg info <isim>           # paket ayrıntıları
+tulpar pkg publish               # yayınla (--registry, --token, --dry-run, --sign)
+tulpar pkg keygen / sign / verify   # paket imzalama anahtarları ve imzalar
 ```
 
 Manifest formatı ve bağımlılık belirtimleri için
@@ -77,9 +128,19 @@ stdio üzerinden LSP konuşur — editörünüze (VS Code uzantısı,
 Vim/Neovim LSP istemcisi, vb.) bağlayın; JSON-RPC iletimi için
 stdin/stdout'a sahip olur. Test dışında elle çalıştırmayın.
 
-Yetenekler: tamamlama, hover, tanılama, tanıma git, yazım yanlışları
-için "şunu mu demek istediniz" önerileri. Ayrıntı için
+Yetenekler: tamamlama, hover, imza yardımı, tanılama, tanıma git,
+referanslar, yeniden adlandırma, yazım yanlışları için "şunu mu demek
+istediniz" önerileri. Ayrıntı için
 [Araçlar — LSP / Formatlayıcı / VS Code](/tr/ecosystem/tooling/).
+
+## Hata ayıklayıcı
+
+```bash
+tulpar debug <kaynak.tpr>
+```
+
+Editörler için Debug Adapter Protocol sunucusu (deneysel). Bkz.
+[Hata Ayıklayıcı](/tr/ecosystem/debugger/).
 
 ## Sürüm & güncelleme
 
@@ -87,6 +148,7 @@ için "şunu mu demek istediniz" önerileri. Ayrıntı için
 tulpar version          # veya: tulpar --version, tulpar -v
 tulpar update           # son sürümü indir & yükle
 tulpar update --check   # sadece güncelleme var mı diye bildir
+tulpar update --android # Android kitini de kur
 ```
 
 `tulpar update` platformun kurulum scriptine
@@ -96,7 +158,9 @@ adlandır-ardından-değiştir dansını kullanır çünkü Windows çalışan
 bir `.exe`'yi doğrudan üzerine yazamaz.
 
 `--check` zarar vermez — GitHub'dan en son tag'ı sorar, karşılaştırmayı
-yazdırır ve çıkar.
+yazdırır ve çıkar. Android kiti (`tulpar-android-kit.tar.gz`) `tulpar`'ın
+yanında zaten kuruluysa her güncelleme onu da yeniler; ilk kez kurmak
+için `--android` kullanın.
 
 ## Yardım
 
@@ -119,7 +183,12 @@ satırındaki diğer her şey program ve argümanlarıdır.
 | `--build` | Derle-ve-çalıştır yerine bağımsız ikili üret (`build` alt komutuyla aynı) |
 | `--debug` / `-g` | `clang++` link'ine `-g` ilet, debug bölümleri ikiliye taşınsın |
 | `--no-typecheck` | Bu çalıştırma için `[typecheck]` ön-geçişini atla |
-| `--strict` | Tip denetçisi uyarılarını sert hatalara yükselt |
+| `--strict` | Tip denetçisi uyarılarını sert hatalara yükselt (`tulpar.toml`'da `strict = true` kalıcı yapar) |
+| `--ext <dizin>` | Bir [yerel eklenti](/tr/ecosystem/native-extensions/) yükle (tekrarlanabilir) |
+| `--profile` | Ölçümlü çalıştırma: fonksiyon başına süre, çağrı ve arena kullanımı |
+| `--sanitize=address` / `--asan` | Yalnız `build`: üretilen kodu AddressSanitizer ile donat (native hedef) |
+| `--target=web` / `--target=android` | Çapraz derleme — bkz. [Derleme Hedefleri](/tr/ecosystem/targets/) |
+| `--apk` / `--aab` | Android: imzalı APK / Play Store uygulama paketi |
 | `--vm` / `--run` | **Uyarıyla yok sayılır** — Tulpar AOT-only, VM yok |
 | `--repl` / `-i` | **Kaldırıldı** — bir not yazıp çıkar (yorumlayıcı yok) |
 
@@ -145,11 +214,27 @@ olmayan her değeri "açık" sayar.
 
 | Değişken | Etkisi |
 |----------|--------|
-| `TULPAR_AOT_NOCACHE=1` | Çıktı güncel olsa bile `tulpar build`'i yeniden derlemeye zorla |
+| `TULPAR_AOT_NOCACHE=1` | Bu çalıştırma / derleme için derleme önbelleğini atla |
+| `TULPAR_CACHE_DIR=yol` | Derleme önbelleğinin yeri (varsayılan `~/.cache/tulpar`) |
+| `TULPAR_CACHE_MAX_MB=N` | Derleme önbelleği boyut sınırı (varsayılan 512) |
+| `TULPAR_CACHE_RAPOR=1` | Her önbellek isabet/ıska kararını yazdır (`=2` anahtarı da) |
+| `TULPAR_AOT_OPT=0…3` | LLVM optimizasyon seviyesi (varsayılan 3) |
 | `TULPAR_AOT_TIME=1` | AOT zincirinin faz-bazlı süre dökümünü yazdır |
 | `TULPAR_AOT_EMIT_LL=1` | Nesne dosyasının yanına LLVM `.ll` IR'ı da çıkar |
-| `TULPAR_AOT_LINK_FLAGS=…` | Final `clang++` link'ine ek bayraklar ilet (ör. ASan'lı runtime'a karşı leak-check için `-fsanitize=address`) |
+| `TULPAR_AOT_BOLUM=N` / `TULPAR_AOT_ISCI=N` | Kod üretimini N paralel bölüme ayır / işçi thread sayısını sınırla |
+| `TULPAR_AOT_LINK_FLAGS=…` | Final `clang++` link'ine ek bayraklar ilet |
+| `TULPAR_CC=komut` | `clang++` yerine kullanılacak bağlama sürücüsü (ör. `clang++-18`, `ccache clang++`) |
+| `TULPAR_LD=lld\|mold\|bfd` | Belirli bir bağlayıcıyı zorla |
+| `TULPAR_CRT_DENETIMI=0` | Windows: `clang++`'ın UCRT64 sürümü olduğu denetimini atla |
 | `TULPAR_RUNTIME_DIR=path` | `libtulpar_runtime.a` için ek arama dizini |
+| `TULPAR_EXT_PATH=dizin1:dizin2` | Ek [yerel eklenti](/tr/ecosystem/native-extensions/) dizinleri (Windows'ta `;` ile ayrılır) |
+
+#### Çalışma zamanı
+
+| Değişken | Etkisi |
+|----------|--------|
+| `TULPAR_PROFILE_OUT=dosya` | `--profile` ile: alev grafiği araçları için katlanmış yığın yaz |
+| `TULPAR_ARENA_ZEHIR=1` | Geri sarılan arena belleğini zehirle; geri-sarma-sonrası-kullanım hataları görünür olsun (test için) — bkz. [Bellek](/tr/guide/memory/) |
 
 #### Async / HTTP runtime
 
@@ -157,8 +242,17 @@ olmayan her değeri "açık" sayar.
 |----------|--------|
 | `TULPAR_HTTP_POOL=N` | [Async HTTP istemcisi](/tr/ecosystem/http-client/) worker-pool boyutu (varsayılan 4) |
 | `TULPAR_HTTP_MAX_BODY=bytes` | Wings sunucuları için gelen HTTP istek gövdesi üst sınırı (varsayılan 16 MiB) |
-| `TULPAR_HTTP_QUIET=1` | HTTP istemci istek loglamasını sustur |
+| `TULPAR_HTTP_QUIET=1` | Wings'in istek başına erişim logunu sustur |
 | `TULPAR_WINGS_HOST=127.0.0.1` | Wings listener'ları için bind host — loopback LAN firewall sorularını önler |
+| `TULPAR_WINGS_WORKERS=N` | `listen_evented` için olay döngüsü sayısı |
+
+#### Web ve Android hedefleri
+
+| Değişken | Etkisi |
+|----------|--------|
+| `TULPAR_WEB_ASSETS=dizin` / `TULPAR_ANDROID_ASSETS=dizin` | Web derlemesinin sanal dosya sistemine / Android uygulamasının assets'ine gömülen dizin |
+| `TULPAR_ANDROID_NDK=yol` / `TULPAR_ANDROID_SDK=yol` | Android NDK / SDK konumu |
+| `TULPAR_ANDROID_DEBUGGABLE=1` | Android uygulamasını hata ayıklanabilir işaretle |
 
 #### TLS
 
@@ -181,5 +275,6 @@ olmayan her değeri "açık" sayar.
 | Kod | Anlamı |
 |-----|--------|
 | 0 | Başarılı |
-| 1 | Kaynak seviyesi hata (parse / codegen / runtime hatası) |
-| 2 | CLI kullanım hatası (bilinmeyen bayrak, kötü kombinasyon) |
+| *n* | Program çalıştırırken: programın kendi çıkış kodu (`exit(n)`) |
+| 1 | Kaynak dosya yok; parse / tip / codegen hatası ya da yakalanmayan istisna |
+| 2 | Bir yerel eklenti yüklenemedi |

@@ -1,13 +1,13 @@
 ---
 title: Concurrency (Threads & Mutexes)
-description: Run work in parallel with thread_create and protect shared state with mutex_lock / mutex_unlock.
+description: Run work in parallel with thread_create / thread_join, and protect shared state with mutexes, atomics and @thread_local.
 ---
 
 import TulparPlayground from '../../../components/TulparPlayground.astro';
 
-Tulpar exposes OS threads directly through three built-in functions:
-`thread_create`, `mutex_create`, and the `mutex_lock` / `mutex_unlock`
-pair. These are real OS threads — each call to `thread_create` spawns
+Tulpar exposes OS threads directly: `thread_create` / `thread_join` /
+`thread_detach`, mutexes, atomic integer operations and `@thread_local`
+globals. These are real OS threads — each call to `thread_create` spawns
 one, so cooperation with locks is your responsibility. For *cooperative*,
 single-threaded concurrency (non-blocking timers and HTTP), reach for
 [Async / Await](/guide/async/) instead.
@@ -18,27 +18,45 @@ page need a local install — copy them into a `.tpr` file and run with
 `tulpar file.tpr`.
 :::
 
-## Spawning a thread
+## Spawning and joining a thread
 
-`thread_create(handler_name, arg)` starts a new thread that calls the
-function named by the first argument, passing it the second argument
-as a single value. The return is a thread id (`int`); pair it with
-`thread_detach(id)` if you do not plan to join.
+`thread_create(worker, arg)` starts a new thread that calls `worker(arg)`
+and returns a thread id (`int`). `thread_join(id)` waits for it and
+returns the worker's return value. Pair a thread you will never join
+with `thread_detach(id)`.
 
 ```tulpar
-func worker(arg) {
-    print("Worker running with arg =", arg);
-}
+func square(n) { return n * n; }
 
-int t = thread_create("worker", 42);
-thread_detach(t);
+int t = thread_create(square, 12);
+print(thread_join(t));   // 144
 ```
 
-The handler is looked up by **name** (string) the first time it runs
-and cached, so it must be a top-level function the AOT pipeline
-exported (the default for any `func` declaration).
+The worker can be named directly (`square`) or as a string
+(`"square"`). It must be a top-level function; a name that matches no
+function is a compile error.
+
+**Arguments and results are copies.** The argument is deep-copied into
+the new thread and the result comes back as a copy, so a worker never
+races on the caller's local data:
+
+```tulpar
+json cfg = {"name": "w", "n": 3};
+func uses(json c): int { c["n"] = 99; return c["n"]; }
+
+print(thread_join(thread_create(uses, cfg)), cfg["n"]);   // 99 3
+```
+
+Each thread has its own memory arena. Values a worker writes into
+globals are copied and stay valid after the thread ends — see
+[Memory](/guide/memory/).
 
 ## Protecting shared state
+
+Unsynchronised access to a shared mutable global is **undefined**:
+increments get lost, and a write in one thread may never become visible
+to a loop in another. The type checker warns about it. Use a mutex or an
+atomic.
 
 A counter mutated from multiple threads is the canonical race. Wrap
 the read-modify-write region in `mutex_lock` / `mutex_unlock`:
@@ -47,19 +65,71 @@ the read-modify-write region in `mutex_lock` / `mutex_unlock`:
 int counter = 0;
 int mu = mutex_create();
 
-func bump(arg) {
+func bump(int arg): int {
     mutex_lock(mu);
     counter = counter + 1;
     mutex_unlock(mu);
+    return arg;
 }
 
-for (int i = 0; i < 100; i++) {
-    int t = thread_create("bump", i);
-    thread_detach(t);
+int[] ids = [];
+for (int i = 0; i < 8; i++) { push(ids, thread_create(bump, i)); }
+for (t in ids) { thread_join(t); }
+
+print("counter =", counter);   // counter = 8
+```
+
+`mutex_destroy(mu)` releases a mutex you no longer need.
+
+### Atomics
+
+For a single shared integer, the `atomic_*` builtins are lock-free. Each
+takes the global variable itself and returns the **old** value
+(`atomic_cas` returns whether it wrote):
+
+```tulpar
+int hits = 0;
+
+func spin(int k): int {
+    for (int i = 0; i < 10000; i++) { atomic_add(hits, 1); }
+    return 0;
 }
 
-sleep(100);   // give the threads a moment to finish
-print("counter =", counter);
+int a = thread_create(spin, 0);
+int b = thread_create(spin, 0);
+thread_join(a);
+thread_join(b);
+print(atomic_load(hits));       // 20000
+```
+
+| Builtin | Does |
+|---------|------|
+| `atomic_load(g)` | Read |
+| `atomic_store(g, v)` | Write |
+| `atomic_add(g, d)` / `atomic_sub(g, d)` | Add / subtract, return the old value |
+| `atomic_xchg(g, v)` | Swap, return the old value |
+| `atomic_cas(g, expected, new)` | Write `new` if `g == expected`; `true` if it wrote |
+
+Every one accepts an optional memory-order string as the last argument:
+`"relaxed"`, `"acquire"`, `"release"`, `"acq_rel"` or `"seq_cst"`
+(the default). A loop waiting for a flag should read it with
+`atomic_load(flag, "acquire")` against an `atomic_store(flag, 1, "release")` —
+a plain `while (flag == 0)` may never see the write.
+
+### `@thread_local`
+
+`@thread_local` before a global gives every thread its own copy, so it
+needs no locking:
+
+```tulpar
+@thread_local int scratch = 0;
+
+func work(int n): int {
+    scratch = scratch + n;     // this thread's copy only
+    return scratch;
+}
+
+print(thread_join(thread_create(work, 1)), thread_join(thread_create(work, 2)));   // 1 2
 ```
 
 Hold the lock for the **shortest** region you can — typically only the
@@ -77,27 +147,28 @@ idiom looks like this:
 import "wings";
 
 func handle_root() {
-    return wings_text("hello from " + toString(thread_id()));
+    return text("hello");
 }
 
 get("/", "handle_root");
-listen(8080);   // wings spawns one thread per connection internally
+listen_pool(8080, 4);   // four worker threads serve requests in parallel
 ```
 
 See [HTTP Server (Wings)](/ecosystem/http-server/) for the full
-framework — the threading happens inside `listen`, you don't have to
-wire it up yourself for the common case.
+framework and its listener modes — the threading happens inside the
+listener, you don't have to wire it up yourself for the common case.
 
 ## Rules of thumb
 
-- **Pass small values.** `thread_create` takes a single arg. For more
-  context, pack it into a `arrayJson` and unbox in the worker.
+- **Pass one value.** `thread_create` takes a single arg. For more
+  context, pack it into a `json` object — it is copied into the thread.
 - **Lock around shared writes only.** Reads of immutable data don't
   need a lock; use one mutex per resource, not one global lock.
-- **Detach if you don't join.** A leaked thread handle is a real OS
+- **Join or detach.** `thread_join` when you need the result or must
+  wait; `thread_detach` otherwise. A leaked thread handle is a real OS
   thread that will never be reclaimed.
 - **Sleep is not synchronization.** `sleep(ms)` is for pacing, not for
-  waiting on a condition. Use a mutex + a flag the worker sets.
+  waiting on a condition. Join the thread, or use an atomic flag.
 
 ## Async / await (cooperative coroutines)
 
@@ -159,14 +230,14 @@ print(await chain(40));   // 42
 ```
 
 :::note
-`async`/`await` is an **AOT** feature (the default `tulpar run` / `tulpar
-build`). It is backed by a stackful-coroutine event loop, not a
-state-machine transform. `async`/`await` are reserved keywords.
+`async`/`await` is backed by a stackful-coroutine event loop, not a
+state-machine transform, and works on desktop, the web and Android.
+`async`/`await` are reserved keywords.
 :::
 
 :::caution
 Threads (`thread_create`) and `async`/`await` are different tools: threads
 are real OS threads for parallelism; `async` is single-threaded cooperative
-scheduling for overlapping waits (timers, and—soon—async I/O). Don't mix a
-coroutine's `await` with blocking `sleep` inside the same task.
+scheduling for overlapping waits (timers, the async HTTP client). Don't mix
+a coroutine's `await` with blocking `sleep` inside the same task.
 :::

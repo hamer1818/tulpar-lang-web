@@ -1,33 +1,102 @@
 ---
 title: Modules & Imports
-description: Learn how to organize your Tulpar code with modules and imports.
+description: Split a program across files with import, namespace a module with `as`, and know exactly where Tulpar looks for a module.
 ---
 
-import TulparPlayground from '../../../components/TulparPlayground.astro';
+## Importing a file
 
-## Importing Files
+`import "path";` loads another `.tpr` file. Every top-level function,
+struct, enum and global of that file becomes visible to the importer.
+The `.tpr` extension is optional.
 
-You can include other Tulpar files using the `import` keyword. This allows you to reuse code and organize your project.
-
-```tulpar
-// Import a file
-import "examples/utils.tpr";
-
-// Use functions from the imported file
-int result = topla(10, 20);
-print("Result:", result);
+```text
+app/
+├── main.tpr
+└── lib/
+    └── mathx.tpr
 ```
 
-## Shared State
-
-Imported files share the same global state. Variables defined in an imported file are accessible in the importing file.
-
-<TulparPlayground
-	title="Shared State"
-	code={String.raw`// In utils.tpr
+```tulpar
+// lib/mathx.tpr
 float PI = 3.14159;
+func add(int a, int b): int { return a + b; }
+```
 
-// In main.tpr
-import "utils.tpr";
-print("PI:", PI);`}
-/>
+```tulpar
+// main.tpr
+import "lib/mathx";
+
+print(add(2, 3), PI);   // 5 3.14159
+```
+
+Paths are resolved **relative to the importing file**, so
+`tulpar app/main.tpr` works from any working directory.
+
+## Namespacing with `as`
+
+Without an alias, everything lands in one global scope — two modules
+that both define `helper` clash (the type checker reports it and the
+first definition wins). `import "..." as name;` renames the module's
+top-level functions to `name__function`:
+
+```tulpar
+import "lib/strx" as s;
+
+print(s.helper());       // Python-style call
+print(s__helper());      // the same function, spelled out
+```
+
+Built-ins (`print`, `len`, …) and the importer's own functions are not
+renamed.
+
+:::caution[Known issue]
+In v3.49 the server modules `wings` and `router` fail to compile when
+imported with an alias. Import those two without `as`.
+:::
+
+## The standard library
+
+These modules are embedded in the `tulpar` binary — `import` them with no
+installation step:
+
+| Module | Purpose |
+|--------|---------|
+| `wings` | HTTP server — see [HTTP Server (Wings)](/ecosystem/http-server/) |
+| `wings_tls` | HTTPS listener for Wings |
+| `router` | Express-style routing and middleware |
+| `http_utils` | HTTP request parsing and response helpers |
+| `middleware` | Logger, CORS, auth and rate-limit middleware |
+| `tulpar_api` | FastAPI-style layer on Wings — see [TulparAPI](/ecosystem/tulpar-api/) |
+| `http_client` | Outbound HTTP/HTTPS — see [HTTP Client](/ecosystem/http-client/) |
+| `socket` | TCP socket helpers |
+| `async` | Timer and promise helpers |
+| `orm` | SQLite ORM — see [ORM](/ecosystem/orm/) |
+| `test` | Test framework — see [Testing](/stdlib/testing/) |
+| `smtp` | Outgoing e-mail — see [Email (smtp)](/stdlib/smtp/) |
+| `sonuc` / `result` | Errors as values — see [Error Handling & Result](/guide/error-handling/) |
+
+## Where Tulpar looks
+
+For `import "name"` the compiler tries, in order:
+
+1. an embedded standard-library module named `name`;
+2. a module provided by a loaded [native extension](/ecosystem/native-extensions/);
+3. `name.tpr`, then `name`, next to the **importing file**;
+4. `name` as written, then `name.tpr`, in the **working directory**;
+5. `tulpar_modules/name/name.tpr`, then `tulpar_modules/name.tpr` — this is
+   where [`tulpar pkg install`](/ecosystem/package-manager/) puts
+   dependencies.
+
+When the importer-relative file and the working-directory file are
+different files, the importer-relative one wins and the compiler prints a
+*resolves in two places* warning.
+
+A module is identified by its **absolute path**: importing it a second
+time — even under a different spelling — is a no-op, and a module that
+imports the main file back does nothing. Each module is parsed once.
+
+## Errors inside a module
+
+A parse, type or codegen error in an imported module is reported with
+the module's own file name and line, so you land in the right place.
+In the editor, the language server also marks the `import` line.

@@ -1,25 +1,28 @@
 ---
 title: Language Reference
-description: A condensed single-page reference for Tulpar's syntax, types, operators, control flow, and module system. Skim or Ctrl-F.
+description: A condensed single-page reference for Tulpar's syntax, types, operators, control flow, functions, generics, error values and module system. Skim or Ctrl-F.
 ---
 
 This page is the language at a glance — every form Tulpar's parser
 accepts, in one place. The [Language Guide](/guide/syntax/) walks
-through each topic with examples; this is the spec-ish summary for
-when you already know what you're looking for.
+through each topic with examples; this is the lookup table for when you
+already know what you're looking for. The normative definition is
+[`docs/SPEC.md`](https://github.com/hamer1818/TulparLang/blob/main/docs/SPEC.md)
+in the compiler repository — every example in it is compiled and run by
+the compiler's test suite.
 
 ## File structure
 
-A `.tpr` file is a sequence of top-level statements: imports, function
-declarations, struct (`type`) declarations, and any other expression or
-control-flow statement that runs immediately when the program starts.
-There is no `main()` requirement — top-level statements execute in
-source order.
+A `.tpr` file is UTF-8 text: a sequence of top-level statements —
+imports, function, struct and enum declarations, and any other statement,
+which runs when the program starts. There is no `main()` requirement;
+top-level statements execute in source order. Statements end with `;`;
+line breaks carry no meaning.
 
 ```tulpar
-import "wings";          // import (top-level only)
+import "sonuc";          // import (top-level only)
 
-type Point {             // struct declaration
+struct Point {           // struct declaration (`type` is a synonym)
     int x;
     int y;
 }
@@ -29,411 +32,385 @@ func origin(): Point {   // function declaration
     return p;
 }
 
-print(origin());         // top-level expression — runs at startup
+print(origin());         // top-level statement — runs at startup
 ```
 
 ## Types
 
-| Type           | Literal example                          | Notes                                              |
-| -------------- | ---------------------------------------- | -------------------------------------------------- |
-| `int`          | `42`, `-1`, `0xff`                       | 64-bit signed.                                     |
-| `float`        | `3.14`, `2.0`, `-0.5`                    | 64-bit IEEE 754.                                   |
-| `bool`         | `true`, `false`                          |                                                    |
-| `str`          | `"hi"`, `t"x={n}"`                       | UTF-8. `t"..{expr}.."` interpolates; `+` coerces.  |
-| `json`         | `{"k": 1}`, `[1, 2, 3]`                  | Tagged-union for objects/arrays/scalars at runtime.|
-| `array<T>`     | `[1, 2, 3]`                              | `T` ∈ `int / float / str / bool / json` (+ `u8…u64 / f32`, below). |
-| `void`         | —                                        | Function return only — no values of type `void`.   |
-| `u8 u16 u32 u64 f32` | `5u`, `255u8`, `1.5f`              | Fixed-width — see the next section.                |
-| `<TypeName>`   | `Point p = { x: 1, y: 2 };`              | User-declared via `type`.                          |
+| Type | Literal example | Notes |
+|------|-----------------|-------|
+| `int` | `42`, `-1`, `0xff`, `0b1010` | 64-bit signed. |
+| `float` | `3.14`, `1e3`, `-0.5` | 64-bit IEEE 754. |
+| `bool` | `true`, `false` | |
+| `str` | `"hi"`, `t"x={n}"` | Immutable UTF-8. `t"..{expr}.."` interpolates. |
+| `int[]` `float[]` `str[]` `bool[]` `json[]` | `[1, 2, 3]` | Typed arrays (`arrayInt`, `arrayStr`, … is the older spelling). |
+| `array` | `[1, "a", true]` | Untyped array — elements of any type. |
+| `json` | `{"k": 1}`, `[1, 2]` | Dynamic value: object, array or scalar. |
+| `var` / `let` | — | Type inferred / dynamic local. |
+| `struct Name { … }` | `Point p = { x: 1, y: 2 };` | Named record — see [Structs](/guide/structs/). |
+| `Name[]` | `Point[] ps = [];` | Typed struct array, stored contiguously (structs with only `int`/`float`/`bool` fields). |
+| `enum Name { … }` | `Color.RED` | Named **integer** constants. |
+| `(T, U)` | `return a, b;` | Tuple — multiple return values. |
+| `void` | — | Return type only. |
 
-`var` (and its alias `let`, untyped) and `null` are also keywords — `var`
-declares a binding the type-inferer fills in, `null` is the absence value
-for `json` slots and unset variables.
+Static types are checked **before** compilation: mismatches are
+`[typecheck]` warnings, and `--strict` turns them into errors. At run time
+every value carries a type tag; typed paths run unboxed.
 
-**String interpolation.** `t"total: {n} adet"` is a *t-string*: each
-`{expr}` is evaluated and stitched in. It always yields a `str` (even
-`t"{n}"`); write a literal brace as `\{` / `\}`. Plain `+` also works and
-coerces — `"n=" + 5` is `"n=5"`, no `toString()` needed.
+`null` is the absence value for `json` slots and unset variables.
+`int / int` is an `int` (truncates toward zero). Comparing two different
+scalar types with `==` is reported before compilation as always-constant.
 
-## Fixed-width numeric types
+**Strings.** `+` concatenates and coerces the other operand —
+`"n=" + 5` is `"n=5"`. A *t-string* `t"total: {n}"` evaluates each
+`{expr}` and always yields a `str`; write a literal brace as `\{` / `\}`.
+Escapes: `\n \t \r \" \\`, `\b \f \v \a`, octal `\033`, and
+`\uXXXX` / `\u{1F600}` (written as UTF-8).
 
-Since 3.48 (K047) five fixed-width numeric types sit **next to** `int`
-(64-bit signed) and `float` (64-bit IEEE 754) — those two are unchanged.
-
-| Type  | Width  | Range / precision                 | Arithmetic                                                     |
-| ----- | ------ | --------------------------------- | -------------------------------------------------------------- |
-| `u8`  | 1 byte | `0 .. 255`                        | wraps modulo 2⁸; `/` `%` unsigned; `>>` logical; `<` unsigned  |
-| `u16` | 2      | `0 .. 65535`                      | wraps modulo 2¹⁶                                               |
-| `u32` | 4      | `0 .. 4294967295`                 | wraps modulo 2³²                                               |
-| `u64` | 8      | `0 .. 18446744073709551615`       | wraps modulo 2⁶⁴                                               |
-| `f32` | 4      | IEEE 754 single (~7 digits)       | really single precision (no promotion to f64 and back)         |
-
-The names are **contextual**: `u32 x;`, `func f(f32 v): u32`, `u8[] px`,
-`type V { f32 x; u8 r; }` are types, but `float f32 = 1.0;` is still a valid
-variable name and `u32(x)` is a conversion call.
-
-### Literals
-
-| Spelling        | Type  |
-| --------------- | ----- |
-| `5u`, `0xFFu`   | `u32` |
-| `255u8`, `7u16`, `5u32`, `18446744073709551615u64` | as written |
-| `1.5f`, `2f`, `1e3f`, `0.5f32` | `f32` |
-
-`u` / `f` follow C and GLSL — the Tulpar shader subset (`.tprs`) writes
-`1u` / `0.5f` exactly like the GLSL it replaces; the explicit-width forms
-(`u8`, `u64`) cover what a single letter cannot. A suffixed literal must fit
-its type (`256u8` is a compile error, not a silent wrap).
-
-An **unsuffixed** literal adapts to its context when it fits (Go/Rust
-constant rule): `u32 x = 5;`, `a + 1` with `u32 a`, `f32 g = 0.5;`,
-`push(px, 7)` into a `u8[]`. `u8 b = 300;` and `u32 k = -1;` are compile
-errors.
-
-### Conversions
-
-Implicit **only** for lossless widening:
-
-- `u8 → u16 → u32 → u64`
-- `u8 / u16 / u32 → int` (every value fits in i64)
-- `f32 → float`
-
-Everything else — narrowing, a sign change, int ↔ float — needs an explicit
-conversion call: `u8(x)`, `u16(x)`, `u32(x)`, `u64(x)`, `f32(x)`, `i64(x)`
-(→ `int`), `f64(x)` (→ `float`). The behaviour is defined for every input
-(no undefined behaviour, same rules as Rust's `as`):
-
-| From → to                | Rule                                                      | Example                       |
-| ------------------------ | --------------------------------------------------------- | ----------------------------- |
-| integer → `uN`           | **wraps** (keeps the low N bits)                          | `u8(300) == 44`, `u32(-1) == 4294967295` |
-| float / `f32` → `uN`     | **saturates**, truncates toward zero, NaN → 0             | `u8(300.7) == 255`, `u8(-3.5) == 0` |
-| float / `f32` → `int`    | saturates, toward zero, NaN → 0                           | `i64(f32(2.75)) == 2`         |
-| `u64` → `int`            | bit pattern kept                                          | `i64(u64(-1)) == -1`          |
-| integer → `f32` / float  | nearest representable value                               | `f32(16777217) == 16777216`   |
-| `float` → `f32`          | rounds to nearest (overflow → ±inf)                       | `f32(0.1)` = 0.100000001490116… |
-| string → any of these    | compile error — parse with `toInt` / `toFloat`            |                               |
-
-### Mixed operations are errors
-
-There is **no C-style silent promotion**. A binary operator whose operands
-are a fixed-width type and a different family is a compile error asking for
-an explicit conversion:
-
-```tulpar
-u32 x = 1u;
-int y = 2;
-print(x + y);          // error: 'u32 + int': mixed-type operation is never implicitly promoted
-print(x + u32(y));     // 3
-```
-
-Within one family the narrower operand widens (`u8 + u32 → u32`);
-`f32 (op) float` widens the `f32` and computes in f64. Unary minus on an
-unsigned value is an error (write `0u - x` if wrapping is intended); `~x`
-flips the bits within the width. Shifts: the result has the left operand's
-type, the count may be any integer, and a count ≥ the width gives `0`.
-Unsigned division by zero raises the same catchable runtime error as `int`.
-
-### Structs, arrays, FFI
-
-- Struct fields are stored at their real width with C layout:
-  `type Rgba { u8 r; u8 g; u8 b; u8 a; }` is 4 bytes. (Before 3.48 an `f32`
-  field *read* as `float`; it now reads as `f32` — `float v = p.x` still
-  works, `p.x != 0.1` now compares in f32 because the literal adapts.)
-- `u32[] a`, `f32[] v`, `u8[] px` are contiguous buffers at element width
-  (`u8[]` = 1 byte per element): literals, `push`, `pop`, `remove_at`, `len`,
-  `a[i]`, `a[i] += …`, `for (x in a)` (x is the element type), and
-  `print`/`toJson` show plain numbers.
-- Native extensions (`tulpar-ext.json`): `u8`/`uint8_t`, `u16`/`uint16_t`,
-  `u32`/`uint32_t`, `u64`/`uint64_t` and `f32` map **one-to-one** — a C
-  `uint32_t` returning `0xFFFFFFFFu` is `4294967295` in Tulpar (not `-1`),
-  an `f32` parameter travels as a real single-precision float. In the
-  manifest `float` keeps its historical meaning (Tulpar `float` = C
-  `double`); spell C `float` as `f32`.
-
-### Known limits
-
-- A `u64` ≥ 2⁶³ that escapes into a **dynamic** container (`json`, an untyped
-  array, an untyped parameter) is stored as its bit pattern and shows as a
-  negative `int` there; typed paths (`print(x)`, `toString`, `"…" + x`, struct
-  and `u64[]` printing) print it unsigned.
-- `print(f32)` writes the value's exact double expansion
-  (`print(0.1f)` → `0.10000000149011612`), like an `f32` struct field always did.
-- A fixed-width local or parameter cannot yet be captured by a closure
-  (compile error, not a silent copy). `call("f", …)` bypasses the call-site
-  check and converts with the explicit-conversion rules.
-
-## Variables
+## Variables & constants
 
 ```tulpar
 int x = 10;              // typed, with initializer
 str name = "Hamza";
-bool flag;               // typed, default-initialised (0 / "" / false / null)
-var n = 7;               // type inferred from initializer
+bool flag;               // no initializer: holds 0 until assigned
+var n = 7;               // type inferred from the initializer
 let count = 0;           // synonym for `var`
+const LIMIT = 100;       // reassigning it is a compile error
+const int MAX = 5;       // const with an explicit type
 ```
-
-`let` and `var` are interchangeable — `let` is conventional for
-"won't change" but the language doesn't enforce immutability.
 
 ## Operators
 
-| Category   | Operators                                              |
-| ---------- | ------------------------------------------------------ |
-| Arithmetic | `+`, `-`, `*`, `/`, `%`, unary `-`                     |
-| Comparison | `==`, `!=`, `<`, `<=`, `>`, `>=`                       |
-| Logical    | `&&`, `\|\|`, unary `!`                                |
-| Assignment | `=`, `+=`, `-=`, `*=`, `/=`                            |
-| Increment  | `x++`, `x--` (statement form only — not an expression) |
-| Subscript  | `arr[i]`, `obj["key"]`, `obj.key` (sugar for `["key"]`)|
-| Call       | `f(args)`, `mod.func(args)` (mod-qualified import)     |
+Precedence, highest first; operators on one row associate left to right.
 
-Precedence (highest first):
+| Level | Operators |
+|-------|-----------|
+| postfix | call `f(…)`, index `a[i]`, member `.`, `x++`, `x--` |
+| unary | `-x`, `!x`, `~x` |
+| 10 | `*` `/` `%` |
+| 9 | `+` `-` |
+| 8 | `<<` `>>` (looser than `+`: `1 << 2 + 1` is `8`) |
+| 7 | `<` `>` `<=` `>=` |
+| 6 | `==` `!=` |
+| 5 | `&` |
+| 4 | `^` |
+| 3 | `\|` |
+| 2 | `&&` (short-circuits) |
+| 1 | `\|\|` (short-circuits) |
+| 0 | `c ? a : b` (right-associative) |
+| assignment | `=` `+=` `-=` `*=` `/=` `%=` `<<=` `>>=` `&=` `\|=` `^=` |
 
-1. Postfix: call `(...)`, subscript `[...]`, member `.`, increment `++`/`--`
-2. Unary: `-`, `!`
-3. `*`, `/`, `%`
-4. `+`, `-`
-5. `<`, `<=`, `>`, `>=`
-6. `==`, `!=`
-7. `&&`
-8. `||`
-9. Assignment: `=`, `+=`, ...
+`x++` / `x--` are expressions that yield the old value (`int j = i++;`).
+Access: `a[i]` (arrays, 0-based; out of range is a runtime error),
+`o["key"]` and `o.key` (object or struct field).
 
 ## Control flow
 
 ```tulpar
-if (cond) { ... }
-if (cond) { ... } else if (other) { ... } else { ... }
+int n = 3;
+int score = 15;
 
-while (cond) { ... }
+if (n > 0) { print("pos"); } else if (n < 0) { print("neg"); } else { print("zero"); }
 
-for (int i = 0; i < n; i = i + 1) { ... }
-// `i = i + 1` is also valid as `i++` or `i += 1`
+while (n > 0) { n--; }
 
-// for-each — iterate an array, a string's chars, or range(n).
-// Parens are required; the loop variable is inferred (no type, no `var`).
+for (int i = 0; i < 3; i++) { print(i); }
+
+// for-each over an array, a string's characters, or range(n).
+// Parens are required; the loop variable takes no type.
 for (x in [10, 20, 30]) { print(x); }
-for (i in range(n))     { print(i); }
+for (i in range(3))     { print(i); }
 
-break;       // exit innermost loop
-continue;    // jump to next iteration
-return;      // exit function (void)
-return expr; // exit function with value
+// break / continue / return work as in C.
 
-// match — Rust-style; an *expression* (yields a value).
+// match is an expression — it yields a value.
 str grade = match score {
-    90        => "A",       // literal
-    1 | 2 | 3 => "low",     // alternatives
-    10 .. 20  => "mid",     // inclusive range
-    _         => "other"    // wildcard
+    90        => "A",        // literal
+    1 | 2 | 3 => "low",      // alternatives
+    10 .. 20  => "mid",      // inclusive range
+    _         => "other"     // wildcard
 };
-// Also valid in statement position with block arms:
-match cmd { "go" => { run(); }, _ => { stop(); } }
-
-// Destructuring — a bare identifier BINDS, a literal CONSTRAINS, `_`
-// ignores, `..rest` captures the array tail. Patterns nest arbitrarily.
-match arr {
-    []             => "empty",
-    [0, second]    => "leading zero",      // 0 constrains, second binds
-    [head, ..tail] => "head + tail",
-};
-match user {                                // json object / struct fields
-    {role: "admin", name} => "admin " + name,
-    {name}                => "user " + name,
-};
-match shape {                               // typed-struct variant patterns
-    Circle{r: 0} => "point",
-    Rect{w, h}   => w * h,
-};
-match req { {user: {id}, path} => handle(id, path), _ => skip() };  // nested
+print(grade);                 // mid
 ```
 
 `match` evaluates its subject once and takes the first matching arm.
-Patterns are scalar literals (int / string / bool), `|`-alternatives,
-`lo .. hi` ranges, and **destructuring** of arrays (`[a, b]`,
-`[head, ..tail]`), JSON objects / struct fields (`{role: "admin", name}`),
-and typed-struct variants (`Circle{r}`) — which nest. `_` is the catch-all.
+Patterns:
+
+| Pattern | Matches |
+|---------|---------|
+| `90`, `"go"`, `true` | literal |
+| `1 \| 2 \| 3` | any of the alternatives |
+| `10 .. 20` | inclusive range |
+| `_` | anything |
+| `[]`, `[a, b]`, `[head, ..tail]` | arrays; a bare name **binds**, a literal **constrains** |
+| `{role: "admin", name}` | object / struct fields; `role` constrains, `name` binds |
+| `Circle{r: 0.0}` | a typed struct with field constraints |
+| `Color.RED` | an enum member |
+
+Patterns nest (`{user: {id}, path}`). Arms may be blocks in statement
+position: `match cmd { "go" => { run(); }, _ => { stop(); } }`.
 
 ## Functions
 
 ```tulpar
-// Positional parameters; type before name.
-func add(int a, int b): int {
+func add(int a, int b): int {      // typed parameters and return
     return a + b;
 }
 
-// Return type omitted = void (or json if you return one).
-func greet(str name) {
+func greet(name) {                 // untyped parameter = dynamic value
     print("Hello, " + name);
 }
 
-// Recursion is supported (forward references resolved automatically).
-func fib(int n): int {
+func fib(int n): int {             // recursion; forward references are fine
     if (n <= 1) { return n; }
     return fib(n - 1) + fib(n - 2);
 }
 ```
 
-Function-by-name dispatch (`call("name")`) looks up the symbol at
-runtime; useful for routers / tables-of-handlers.
+- Missing trailing arguments receive the default value (`0`); extra
+  arguments are reported by the type checker (an error with `--strict`).
+- There is **no overloading** — a second top-level function with the same
+  name is an error.
+- A function name is a value: pass it around and call it with
+  `call(f, a, b)`; `call("name", …)` looks the name up at run time
+  (the type checker warns when a literal name matches no function).
 
 ### Lambdas & closures
 
 ```tulpar
-// Lambda: `=>` arrow, expression or block body.
-var add = (int a, int b) => a + b;        // add(2, 3) == 5
-var sq  = (int x) => { return x * x; };   // sq(5) == 25
-
-// Closures capture enclosing parameters/locals (heap env), so factories
-// and mutable counters work. Captures are independent per instance.
-func make_adder(int n) { return (int x) => n + x; }
-var add10 = make_adder(10);               // add10(5) == 15
+var add = (int a, int b) => a + b;          // add(2, 3) == 5
+var sq  = (int x) => { return x * x; };     // block body
 
 func make_counter() {
     int c = 0;
-    return () => { c = c + 1; return c; };
+    return () => { c = c + 1; return c; };  // captures `c` by reference
 }
-var tick = make_counter();                // tick() -> 1, 2, 3, ...
+var tick = make_counter();                  // tick() -> 1, 2, 3, ...
 ```
 
-Closures are fully supported on the AOT path (default `tulpar run` / `build`).
+Closures capture enclosing locals **by reference**. A variable declared in
+a `for` header or body is fresh on every iteration (like JavaScript's
+`let`), so closures created in a loop each see their own value; a variable
+declared *before* the loop is shared. A closure stored in an object field
+is called with a dot: `o.handler(x)`.
 
-## Structs (`type`)
+### Methods
 
 ```tulpar
-type Point {
-    int x;
-    int y;
-}
+struct Square { int side; }
+func Square.area(): int { return self.side * self.side; }   // method: implicit `self`
+func perimeter(Square s): int { return 4 * s.side; }        // free function
 
-// Literal initialisation.
-Point p = { x: 3, y: 4 };
-print(p.x);              // 3
-
-// Pass by value; modify a copy.
-func translate(Point p, int dx, int dy): Point {
-    Point q = { x: p.x + dx, y: p.y + dy };
-    return q;
-}
+Square q;
+q.side = 3;
+print(q.area());        // 9
+print(q.perimeter());   // 12 — a free function can be called like a method
 ```
 
-Struct fields are accessed with `.` (sugar for `["field"]`). `==` on
-structs is currently field-by-field (json behaviour).
+`x.name(args)` resolves on the receiver's static type; when no method
+matches, the receiver becomes the first argument (`perimeter(q)`).
+In v3.49 `func Type.name()` methods work only on structs whose fields are
+all `int` / `float` / `bool`; for other structs use the free-function form.
 
-## JSON / arrays
+## Structs
 
 ```tulpar
-json o = { "name": "Hamza", "age": 24, "tags": ["admin", "user"] };
-print(o["name"]);                // "Hamza"
-print(o.tags[0]);                // "admin"
-o["age"] = 25;                   // mutate
-o["new_field"] = true;           // add
-push(o.tags, "verified");        // helper builtins
+struct Point { int x; int y; }
 
-// Arrays:
-array<int> nums = [1, 2, 3];
+Point p = { x: 3, y: 4 };    // literal initialisation
+Point o;                     // unset fields read as 0
+p.x = 10;
+print(p);                    // Point { x: 10, y: 4 }
+
+Point[] ps = [];             // typed struct array
+push(ps, p);
+ps[0].y += 1;
+```
+
+A struct whose fields are all `int` / `float` / `bool` is a **value**
+(copied on assignment, passing and return). A struct with a string or
+array field is a **reference** (assignment shares it). `@repr(C)` before
+`struct` promises C layout for [native extensions](/ecosystem/native-extensions/).
+
+## Enums, tuples, generics
+
+```tulpar
+enum Color { RED, GREEN = 5, BLUE }          // 0, 5, 6
+Color c = Color.BLUE;                        // `Color` means `int`
+
+func divmod(int a, int b): (int, int) { return a / b, a % b; }
+int q, r = divmod(17, 5);                    // destructure
+var t = divmod(9, 4);                        // or keep the tuple: t._0, t._1
+
+func first<T>(T[] xs): T { return xs[0]; }   // generic function
+struct Box<T> { T value; }                   // generic struct
+Box<str> b;
+b.value = first(["a", "b"]);
+print(first<int>([9]));                      // explicit type argument
+```
+
+Generics use **type erasure**: one body, `T` is a dynamic value at run
+time; the type checker binds `T` at every call site and reports
+conflicting uses. See [Enums, Tuples & Generics](/guide/enums-generics/).
+
+## JSON & arrays
+
+```tulpar
+json o = { "name": "Ada", "age": 36, "tags": ["admin"] };
+print(o["name"]);                // Ada
+print(o.tags[0]);                // admin
+o["age"] = 37;                   // mutate
+o["verified"] = true;            // add a key
+push(o.tags, "user");
+
+int[] nums = [1, 2, 3];
 push(nums, 4);
-int n = length(nums);            // 4
+print(len(nums));                // 4
 ```
 
-`json` is the runtime tagged-union — the same value can be an object,
-array, string, number, or null.
-
-## Modules & imports
-
-```tulpar
-import "wings";              // brings every top-level func into scope
-import "wings" as w;         // namespaced — call as `w.listen(...)` or `w__listen(...)`
-import "./local/util.tpr";   // path import (resolves relative to source)
-```
-
-Resolution order: literal path → `path.tpr` →
-`tulpar_modules/<name>/<name>.tpr` → `tulpar_modules/<name>.tpr` →
-embedded stdlib. See [Package Manager](/ecosystem/package-manager/)
-for the lockfile + version specs.
+Arrays, `json` values and reference structs are **shared** by local
+assignment, parameters and return values; assigning to a **global**
+variable stores a deep copy. See [Memory](/guide/memory/).
 
 ## Error handling
 
 ```tulpar
+func risky() { throw {"code": 500, "msg": "boom"}; }
+
 try {
     risky();
 } catch (e) {
     print("oh no: " + toString(e));
 } finally {
-    cleanup();
+    print("cleanup");
 }
-
-throw "error message";
-throw {"code": 500, "msg": "boom"};
 ```
 
-`catch (e)` binds the thrown value to `e` (a json) regardless of its
-shape. `finally` always runs, even on uncaught throws.
+`throw` accepts any value; `catch (e)` binds it. An uncaught exception
+prints its message and exits with status **1**.
+
+For errors as values, `import "sonuc";` (or `"result"`) and the
+`?` operator:
+
+```tulpar
+import "sonuc";
+
+func parse(str s): json {
+    int n = toInt(s);
+    if (n <= 0) { return hata("bad: " + s); }
+    return tamam(n);
+}
+
+func double_it(str s): json {
+    int n = parse(s)?;           // on error, return the same result now
+    return tamam(n * 2);
+}
+
+print(ac(double_it("21")));      // 42
+```
+
+`?` is written at the **end** of a statement inside a function body
+(declaration, assignment, `return`, expression statement). See
+[Error Handling & Result](/guide/error-handling/).
 
 ## Async / await
 
 ```tulpar
-async func fetch(int id) {        // returns a promise immediately
-    await sleep_async(20);        // non-blocking; other tasks run meanwhile
+async func fetch(int id): int {
+    await sleep_async(20);       // non-blocking; other tasks run meanwhile
     return id * 2;
 }
 
-var p = fetch(21);                // queued, not run yet
-int r = await p;                  // drive it → 42
+var p = fetch(21);               // queued, not run yet
+int r = await p;                 // drive it -> 42
 
-// gather: await many concurrently, results in argument order
-var all = await gather(fetch(1), fetch(2));
+var all = await gather(fetch(1), fetch(2));   // [2, 4], argument order
 ```
 
-`async func`s are stackful coroutines on a single-threaded event loop;
-calling one queues a task and returns a promise, `await` drives it. An
-uncaught `throw` rejects the promise and `await` re-raises it, so ordinary
-`try` / `catch` catches async errors. Up to 16 parameters. See the
-[Async / Await guide](/guide/async/) for the full model, including the
-non-blocking HTTP client.
+`async func`s are stackful coroutines on a single-threaded event loop.
+An uncaught `throw` rejects the promise and `await` re-raises it.
+`with_timeout(p, ms)` and `cancel(p)` bound and stop a task. See the
+[Async / Await guide](/guide/async/).
+
+## Modules & imports
+
+```tulpar
+import "wings";              // every top-level func lands in scope
+import "http_client" as http;  // namespaced: http.http_get(...) or http__http_get(...)
+```
+
+:::caution[Known issue]
+In v3.49 aliasing the server modules themselves fails to compile —
+`import "wings" as w;` and `import "router" as r;` stop with a
+"function not found" error from inside the module. Import those two
+without an alias.
+:::
+
+Resolution order for `import "name"`:
+
+1. embedded standard library (`wings`, `router`, `test`, `sonuc`, …)
+2. a module of a loaded [native extension](/ecosystem/native-extensions/)
+3. `name.tpr` / `name` next to the **importing file**
+4. the same in the working directory
+5. `tulpar_modules/name/name.tpr`, then `tulpar_modules/name.tpr`
+
+A module is identified by its absolute path, so a second import is a
+no-op. See [Modules & Imports](/guide/modules/) and the
+[Package Manager](/ecosystem/package-manager/).
+
+## Attributes
+
+| Attribute | On | Effect |
+|-----------|----|--------|
+| `@frame` | function | Wraps the body in an arena checkpoint; the return value is kept. |
+| `@no_alloc` | function | `[typecheck]` report if the body may allocate (an error with `--strict`). |
+| `@thread_local` | global | One copy of the global per thread. |
+| `@repr(C)` | struct | C field layout, for passing structs to C. |
 
 ## Comments
 
 ```tulpar
-// Single line — runs to EOL.
+// Single line — runs to the end of the line.
 /* Block comment — does not nest. */
 ```
 
-## Reserved keywords
+## Keywords
 
-```
-async       await       break       catch       continue    do
-else        false       finally     for         func        if
-import      in          let         match       null        return
-throw       true        try         type        var         void
-while
-```
+Every keyword has Turkish equivalents; **all** of them are reserved and
+cannot be used as names (`int dur = 3;` is an error that names the word).
 
-Type-name keywords (`int`, `float`, `str`, `bool`, `json`, `array`)
-are also reserved when used as types but can appear inside identifiers
-via underscore (`int_value`, `array_size`).
+| English | Turkish |
+|---------|---------|
+| `if` `else` | `eğer`/`eger`, `yoksa`/`değilse`/`degilse` |
+| `while` `for` `in` | `iken`/`tekrar`, `için`/`icin`, `içinde`/`icinde` |
+| `break` `continue` `return` | `dur`, `devam`/`devam_et`, `döndür`/`dondur`/`don`/`geri_döndür`/`geri_dondur` |
+| `func` `struct`/`type` `enum` | `fonksiyon`/`fonk`/`işlev`/`islev`, `tip`, `sayım`/`sayim` |
+| `var`/`let` `const` `move` | `değişken`/`degisken`, —, `taşı`/`tasi` |
+| `try` `catch` `finally` `throw` | `dene`, `yakala`, `sonunda`, `fırlat`/`firlat` |
+| `match` `async` `await` `import` | `eşle`/`esle`, —, `bekle`, `içe_aktar`/`ice_aktar` |
+| `true` `false` `null` | `doğru`/`dogru`, `yanlış`/`yanlis`, — |
+| `int` `float` `str` `bool` `array` `json` | `tamsayı`/`tamsayi`, `ondalık`/`ondalik`, `metin`, `mantıksal`/`mantiksal`, `dizi`, — |
+
+`move` is reserved but has no meaning yet.
+
+## Not yet defined
+
+Byte vs character meaning of string indexing, `float` formatting rules,
+integer overflow, `json` equality, import cycles and `return` inside
+`finally` are not specified in this version. Code that relies on them
+relies on today's implementation.
 
 ## CLI cheat-sheet
 
-| Command                       | Effect                                                  |
-| ----------------------------- | ------------------------------------------------------- |
-| `tulpar foo.tpr`              | AOT-compile + run, fall back to VM on AOT error.        |
-| `tulpar --vm foo.tpr`         | Bytecode VM — faster startup, slower steady-state.      |
-| `tulpar build foo.tpr [out]`  | Standalone native binary.                               |
-| `tulpar --repl`               | Interactive prompt (VM-backed).                         |
-| `tulpar fmt foo.tpr [-w]`     | Source formatter.                                       |
-| `tulpar pkg <subcmd>`         | Package manager — see [Package Manager](/ecosystem/package-manager/). |
-| `tulpar --lsp`                | LSP server on stdio (used by editor extensions).        |
-| `tulpar typecheck foo.tpr`    | Standalone type-checker (also runs as a build pre-pass).|
-| `tulpar update [--check]`     | Self-update from the official release.                  |
+| Command | Effect |
+|---------|--------|
+| `tulpar foo.tpr` | AOT-compile and run (the only execution path). |
+| `tulpar build foo.tpr [out]` | Standalone native binary. |
+| `tulpar fmt foo.tpr` | Source formatter. |
+| `tulpar typecheck foo.tpr` | Type checker (also runs as a build pre-pass). |
+| `tulpar pkg <subcmd>` | Package manager — see [Package Manager](/ecosystem/package-manager/). |
+| `tulpar --lsp` | Language server on stdio. |
+| `tulpar update [--check]` | Self-update from the official release. |
 
-The full CLI reference, including environment variables, lives at
+The full list, including environment variables, lives at
 [CLI Reference](/reference/cli/).
-
-## Where this differs from the guide
-
-The [Language Guide](/guide/syntax/) covers the same surface with
-runnable examples and motivation; this page is the lookup table you
-keep open in another tab. If something here looks wrong, the guide
-pages and the source (`src/parser/parser.cpp` + `src/lexer/lexer.cpp`)
-are the authoritative answer.

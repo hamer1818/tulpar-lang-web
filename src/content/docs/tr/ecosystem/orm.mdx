@@ -1,98 +1,136 @@
 ---
 title: ORM (lib/orm)
-description: Gömülü SQLite üzerine Active-Record stili helper'lar. orm_open / define_model / orm_create / orm_find / orm_all / orm_where / orm_update / orm_delete.
+description: Gömülü SQLite üzerinde Active-Record tarzı modeller — database, model, create, find, all, where, first, count, update, save, remove — her değer parametre olarak bağlanır.
 ---
 
-`lib/orm.tpr`, ham `db_execute` / `db_query` çağrılarını
-kodun geri kalanı gibi okunan bir API'ye dönüştüren küçük bir
-Active-Record style mini-ORM'dir.
+`import "orm";` yerleşik [SQLite fonksiyonlarının](/tr/stdlib/database/)
+üzerinde küçük, Active-Record tarzı bir katmandır. Model sıradan bir
+`json` tutamacıdır; işlemleri nokta ile çağrılır (`Not.find(1)`,
+`find(Not, 1)` ile aynı çağrıdır).
 
 ```tulpar
 import "orm";
 
-orm_open("app.db");
-
-define_model("users", {
-    "id":   "INTEGER PRIMARY KEY AUTOINCREMENT",
-    "name": "TEXT NOT NULL",
-    "age":  "INTEGER"
+database("app.db");
+json Not = model("notlar", {
+    "id":     "pk",
+    "baslik": "str!",
+    "bitti":  "bool"
 });
 
-int id = orm_create("users", {"name": "Hamza", "age": 23});
-json u = orm_find("users", id);
-print(u["name"]);  // "Hamza"
+int id = Not.create({"baslik": "süt al"});
+Not.create({"baslik": "doküman yaz", "bitti": true});
 
-orm_update("users", id, {"age": 24});
-array adults = orm_where("users", "age >= 18");
-orm_delete("users", id);
+print(Not.find(id));                        // {"id": 1, "baslik": "süt al", "bitti": false}
+print(Not.count());                         // 2
+print(Not.where("bitti = ?", [0]));         // [{"id": 1, ...}]
 
-orm_close();
+Not.update(id, {"bitti": true});
+Not.remove(id);
 ```
 
-## Model tanımı
+## Modeller
 
-`define_model(table, columns)` tabloyu `CREATE TABLE IF NOT EXISTS`
-ile oluşturur. `columns` haritası ekleme sırasını korur — üretilen
-DDL yazdığınla birebir:
+`database(yol)` bir SQLite dosyasını açar (testler için `":memory:"`) ve
+onu sonraki `model` çağrılarının bağlantısı yapar. `model(tablo, sema)`
+tablo yoksa oluşturur ve model tutamacını döndürür — onu bir global'de
+saklayın.
+
+Şema tipleri:
+
+| Tip | SQL kolonu |
+|-----|-----------|
+| `"pk"` | `INTEGER PRIMARY KEY AUTOINCREMENT` |
+| `"int"` / `"int!"` | `INTEGER` / `INTEGER NOT NULL` |
+| `"float"` / `"float!"` | `REAL` / `REAL NOT NULL` |
+| `"str"` / `"str!"` | `TEXT` / `TEXT NOT NULL` |
+| `"bool"` | `INTEGER NOT NULL DEFAULT 0` — `true` / `false` olarak okunur |
+| başka her şey | ham SQL olarak geçer, ör. `"TEXT UNIQUE"` |
+
+Aynı kısa tipleri Wings'in `body_schema`'sı da kullanır; istek gövdesi ile
+tablo tek bir sözlüğü paylaşabilir.
+
+## İşlemler
+
+| Çağrı | Döndürür |
+|-------|----------|
+| `M.create(alanlar)` | Yeni satırın kimliği. Şemada olmayan anahtarlar atılır; istek gövdesi olduğu gibi verilebilir. `0`, `""` ve `false` yazılır. |
+| `M.find(id)` | Satır; bulunamazsa `{}`. |
+| `M.all(secenekler?)` | Bütün satırlar. `secenekler`: `{"order": "id DESC", "limit": 20}`. |
+| `M.where(kosul, parametreler, secenekler?)` | `kosul`'a uyan satırlar — değerler için `?` yazın ve onları `parametreler`'de verin. |
+| `M.first(kosul, parametreler)` | Uyan ilk satır ya da `{}`. |
+| `M.count()` | Satır sayısı. |
+| `M.update(id, alanlar)` | Bir şey yazıldıysa `1`, `alanlar`'da şema kolonu yoksa `0`. |
+| `M.save(nesne)` | Upsert: `nesne` var olan bir `id` taşıyorsa günceller, yoksa oluşturur. Taze satırı döndürür. |
+| `M.remove(id)` | `1`. |
+| `M.raw(where_sql)` | Ham bir SQL koşuluna uyan satırlar — içine **asla** kullanıcı girdisi koymayın. |
+
+ORM'nin yazdığı ya da karşılaştırdığı her değer SQLite'a bağlı parametre
+olarak gider. Tek kaçış kapısı `raw`'dır.
 
 ```tulpar
-define_model("posts", {
-    "id":         "INTEGER PRIMARY KEY AUTOINCREMENT",
-    "user_id":    "INTEGER NOT NULL",
-    "title":      "TEXT NOT NULL",
-    "body":       "TEXT",
-    "created_at": "TEXT DEFAULT (datetime('now'))"
-});
+import "orm";
+
+database(":memory:");
+json Not = model("notlar", {"id": "pk", "baslik": "str!", "bitti": "bool"});
+Not.create({"baslik": "a"});
+Not.create({"baslik": "b", "bitti": true});
+
+print(Not.all({"order": "id DESC", "limit": 1}));   // [{"id": 2, "baslik": "b", "bitti": true}]
+print(Not.first("baslik = ?", ["a"]));              // {"id": 1, "baslik": "a", "bitti": false}
+
+json satir = Not.save({"id": 1, "baslik": "a2"});   // güncelle
+json taze = Not.save({"baslik": "c"});              // oluştur
+print(satir["baslik"], taze["id"]);                 // a2 3
 ```
 
-Değerler verbatim geçer — SQLite'ın `CREATE TABLE` kolon pozisyonunda
-kabul ettiği her şey çalışır (`INTEGER`, `TEXT`, `REAL`, `BLOB`,
-`PRIMARY KEY`, `NOT NULL`, `DEFAULT (...)`, `REFERENCES other(id)`, …).
-
-## CRUD referansı
-
-| Fonksiyon                          | Döner             | Notlar                                              |
-| ---------------------------------- | ----------------- | --------------------------------------------------- |
-| `orm_open(path)`                   | `int` handle      | Test için `:memory:` kullan.                        |
-| `orm_close()`                      | —                 |                                                     |
-| `define_model(table, columns)`     | —                 | Idempotent (`CREATE TABLE IF NOT EXISTS`).          |
-| `orm_create(table, attrs)`         | `int` last id     |                                                     |
-| `orm_find(table, id)`              | `json` satır veya `{}` |                                                |
-| `orm_all(table)`                   | `array<json>`     |                                                     |
-| `orm_where(table, where_sql)`      | `array<json>`     | `where_sql` ham SQL — input'u SEN sanitize et!      |
-| `orm_update(table, id, attrs)`     | `int` 1/0         | Sadece `attrs`'taki kolonlar değişir.               |
-| `orm_delete(table, id)`            | `int` 1           |                                                     |
-
 ## Wings + ORM örneği
-
-30 satırda dört-route REST API:
 
 ```tulpar
 import "wings";
 import "orm";
 
-orm_open("app.db");
-define_model("posts", {
-    "id":    "INTEGER PRIMARY KEY AUTOINCREMENT",
-    "title": "TEXT NOT NULL",
-    "body":  "TEXT"
-});
+database("app.db");
+json Yazi = model("yazilar", {"id": "pk", "baslik": "str!", "govde": "str"});
 
-func list_posts()   { return orm_all("posts"); }
-func show_post()    { return orm_find("posts", toInt(_request["params"]["id"])); }
-func create_post()  {
-    int id = orm_create("posts", _request["body"]);
-    return orm_find("posts", id);
-}
-func delete_post()  {
-    orm_delete("posts", toInt(_request["params"]["id"]));
+func yazilari_listele() { return Yazi.all({"order": "id DESC"}); }
+func yazi_goster()      { return Yazi.find(toInt(_request["params"]["id"])); }
+func yazi_olustur()     { return Yazi.save(_request["json"]); }
+func yazi_sil() {
+    Yazi.remove(toInt(_request["params"]["id"]));
     return {"ok": 1};
 }
 
-get("/posts",      "list_posts");
-get("/posts/:id",  "show_post");
-post("/posts",     "create_post");
-del("/posts/:id",  "delete_post");
+get("/yazilar",     "yazilari_listele");
+get("/yazilar/:id", "yazi_goster");
+post("/yazilar",    "yazi_olustur");
+del("/yazilar/:id", "yazi_sil");
 
 listen_async(8080);
 ```
+
+`_request["json"]` istek gövdesinin ayrıştırılmış hâlidir; ham metin
+`_request["body"]`'dedir.
+
+## Eski API
+
+İlk ORM API'si hâlâ çalışır ve artık `0` / `""` değerlerini de yazar:
+
+| Fonksiyon | Döndürür |
+|-----------|----------|
+| `orm_open(yol)` / `orm_close()` | Varsayılan veritabanını açar / kapatır |
+| `define_model(tablo, kolonlar)` | Tabloyu oluşturur; kolon değerleri ham SQL ifadeleridir |
+| `orm_create(tablo, alanlar)` | Yeni satırın kimliği |
+| `orm_find(tablo, id)` | Satır ya da `{}` |
+| `orm_all(tablo)` | Bütün satırlar |
+| `orm_where(tablo, where_sql)` | **Ham** bir SQL koşuluna uyan satırlar — girdiyi temizleyin |
+| `orm_update(tablo, id, alanlar)` | `1` / `0` |
+| `orm_delete(tablo, id)` | `1` |
+
+Yeni kodda model API'sini tercih edin: `orm_where` ham bir SQL parçası
+alır, `M.where` ise her değeri bağlar.
+
+## Henüz yok
+
+- İlişkiler ve önceden yüklenen birleştirmeler (join).
+- Göçler / şema sürümleme.

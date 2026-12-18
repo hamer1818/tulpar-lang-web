@@ -3,7 +3,7 @@ title: Math Functions
 description: Reference for Tulpar's math library.
 ---
 
-Tulpar provides a comprehensive math library with 27 built-in functions.
+Tulpar's math functions are built in — no import needed.
 
 ## Basic Operations
 
@@ -13,6 +13,8 @@ sqrt(x)          // Square root
 cbrt(x)          // Cube root
 pow(x, y)        // Power (x^y)
 hypot(x, y)      // Hypotenuse
+mod(a, b)        // Integer remainder; sign follows a: mod(-7, 3) == -1
+fmod(x, y)       // Float remainder: fmod(7.5, 2.0) == 1.5
 ```
 
 ## Rounding
@@ -45,8 +47,8 @@ log2(x)          // Base-2 log
 ## Statistics and Random
 
 ```tulpar
-min(a, b, ...)   // Minimum value
-max(a, b, ...)   // Maximum value
+min(a, b)        // Smaller of two values
+max(a, b)        // Larger of two values
 random()         // Random float [0,1)
 randint(a, b)    // Random int [a,b]
 ```

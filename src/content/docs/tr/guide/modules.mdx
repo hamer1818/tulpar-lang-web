@@ -1,41 +1,102 @@
 ---
 title: Modüller ve İçe Aktarma
-description: Tulpar'da kodunuzu modüller halinde nasıl organize edeceğinizi öğrenin.
+description: Programı import ile dosyalara böl, bir modülü `as` ile ad alanına al ve Tulpar'ın bir modülü tam olarak nerede aradığını öğren.
 ---
 
-import TulparPlayground from '../../../../components/TulparPlayground.astro';
+## Dosya içe aktarma
 
-## İçe Aktarma (Import)
+`import "yol";` (Türkçesi `içe_aktar`) başka bir `.tpr` dosyasını yükler.
+O dosyanın her üst düzey fonksiyonu, struct'ı, enum'u ve globali içe
+aktarana görünür olur. `.tpr` uzantısı isteğe bağlıdır.
 
-`import` anahtar kelimesi, diğer Tulpar dosyalarını mevcut dosyanıza dahil etmek için kullanılır.
-
-```tulpar
-// Bir dosyayı içe aktar
-import "ornekler/utils.tpr";
-
-// İçe aktarılan dosyadan fonksiyon kullan
-int sonuc = topla(10, 20);
-print("Sonuç:", sonuc);
+```text
+uygulama/
+├── ana.tpr
+└── lib/
+    └── matx.tpr
 ```
 
-## Paylaşılan Durum
-
-İçe aktarılan dosyalar aynı global durumu paylaşır. Bu, bir dosyada tanımlanan değişkenlerin ve fonksiyonların içe aktarıldığı yerde kullanılabileceği anlamına gelir.
-
-<TulparPlayground
-	title="Paylaşılan Durum"
-	code={String.raw`// utils.tpr
-int globalDeger = 100;
-
-func yazdir() {
-    print("Global Değer:", globalDeger);
-}`}
-/>
+```tulpar
+// lib/matx.tpr
+float PI = 3.14159;
+func topla(int a, int b): int { return a + b; }
+```
 
 ```tulpar
-// main.tpr
-import "utils.tpr";
+// ana.tpr
+import "lib/matx";
 
-print(globalDeger); // 100
-yazdir(); // Global Değer: 100
+print(topla(2, 3), PI);   // 5 3.14159
 ```
+
+Yollar **içe aktaran dosyaya göre** çözülür; `tulpar uygulama/ana.tpr`
+hangi çalışma dizininden çalıştırılırsa çalıştırılsın çalışır.
+
+## `as` ile ad alanı
+
+Takma ad olmadan her şey tek bir global kapsama düşer — ikisi de
+`yardimci` tanımlayan iki modül çakışır (tip denetimi bunu raporlar ve
+ilk tanım kazanır). `import "..." as ad;` modülün üst düzey
+fonksiyonlarını `ad__fonksiyon` olarak yeniden adlandırır:
+
+```tulpar
+import "lib/metinx" as m;
+
+print(m.yardimci());      // Python tarzı çağrı
+print(m__yardimci());     // aynı fonksiyon, açık yazımıyla
+```
+
+Yerleşikler (`print`, `len`, …) ve içe aktaranın kendi fonksiyonları
+yeniden adlandırılmaz.
+
+:::caution[Bilinen sorun]
+v3.49'da `wings` ve `router` sunucu modülleri takma adla içe
+aktarılınca derlenmiyor. Bu ikisini `as` olmadan içe aktar.
+:::
+
+## Standart kitaplık
+
+Bu modüller `tulpar` ikilisine gömülüdür — kurulum adımı olmadan
+`import` et:
+
+| Modül | Amaç |
+|-------|------|
+| `wings` | HTTP sunucusu — bkz. [HTTP Sunucusu (Wings)](/tr/ecosystem/http-server/) |
+| `wings_tls` | Wings için HTTPS dinleyicisi |
+| `router` | Express tarzı yönlendirme ve ara katman |
+| `http_utils` | HTTP istek ayrıştırma ve yanıt yardımcıları |
+| `middleware` | Logger, CORS, kimlik doğrulama ve hız sınırı ara katmanları |
+| `tulpar_api` | Wings üzerinde FastAPI tarzı katman — bkz. [TulparAPI](/tr/ecosystem/tulpar-api/) |
+| `http_client` | Giden HTTP/HTTPS — bkz. [HTTP İstemcisi](/tr/ecosystem/http-client/) |
+| `socket` | TCP soket yardımcıları |
+| `async` | Zamanlayıcı ve promise yardımcıları |
+| `orm` | SQLite ORM — bkz. [ORM](/tr/ecosystem/orm/) |
+| `test` | Test çatısı — bkz. [Test](/tr/stdlib/testing/) |
+| `smtp` | Giden e-posta — bkz. [E-posta (smtp)](/tr/stdlib/smtp/) |
+| `sonuc` / `result` | Değer olarak hatalar — bkz. [Hata Yönetimi ve Result](/tr/guide/error-handling/) |
+
+## Tulpar nereye bakar?
+
+`import "ad"` için derleyici sırayla şunları dener:
+
+1. `ad` adlı gömülü bir standart kitaplık modülü;
+2. yüklü bir [yerel eklentinin](/tr/ecosystem/native-extensions/) sunduğu modül;
+3. **içe aktaran dosyanın** yanında `ad.tpr`, sonra `ad`;
+4. **çalışma dizininde** yazıldığı gibi `ad`, sonra `ad.tpr`;
+5. `tulpar_modules/ad/ad.tpr`, sonra `tulpar_modules/ad.tpr` —
+   [`tulpar pkg install`](/tr/ecosystem/package-manager/) bağımlılıkları
+   buraya koyar.
+
+İçe aktarana göre bulunan dosya ile çalışma dizinindeki dosya farklı
+dosyalarsa içe aktarana göre olan kazanır ve derleyici *resolves in two
+places* uyarısı basar.
+
+Bir modül **mutlak yoluyla** tanınır: onu ikinci kez içe aktarmak —
+başka bir yazımla bile — etkisizdir; ana dosyayı geri içe aktaran bir
+modül hiçbir şey yapmaz. Her modül bir kez ayrıştırılır.
+
+## Modülün içindeki hatalar
+
+İçe aktarılan bir modüldeki ayrıştırma, tip ya da kod üretim hatası
+modülün kendi dosya adı ve satırıyla raporlanır; doğru yere düşersin.
+Editörde dil sunucusu ayrıca `import` satırını işaretler.

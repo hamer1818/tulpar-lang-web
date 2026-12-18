@@ -1,0 +1,200 @@
+---
+title: Yerel Eklentiler (C FFI)
+description: Bir C kitaplığını derleyiciyi yeniden derlemeden Tulpar'a bağlayın — tulpar-ext.json manifesti; sayı, dizgi, işaretçi, struct ve geri çağrı tipleri; bulunma sırası ve tulpar bindgen.
+---
+
+**Yerel eklenti** bir C kitaplığını Tulpar programlarına bağlar. Kurulu
+`tulpar` bir *eklenti dizinini* okur — `tulpar-ext.json` adlı bir
+manifest, isteğe bağlı Tulpar modülleri ve bağlanacak kitaplıklar — ve
+listelenen C fonksiyonlarını yerleşikler gibi çağrılabilir yapar.
+Derleyicide hiçbir şeyin yeniden derlenmesi gerekmez.
+
+## Eksiksiz bir örnek
+
+Küçük bir C kitaplığı:
+
+```c
+// geo.c — derle: cc -O2 -c geo.c && ar rcs lib/libgeo.a geo.o
+#include <stdint.h>
+#include <stdlib.h>
+
+typedef struct { double x; double y; } Vec2;
+
+Vec2 vec_add(Vec2 a, Vec2 b) { Vec2 r = { a.x + b.x, a.y + b.y }; return r; }
+int64_t apply_twice(int64_t (*f)(int64_t), int64_t x) { return f(f(x)); }
+const char *geo_version(void) { return "geo 1.0"; }
+void *counter_new(void) { return calloc(1, sizeof(int64_t)); }
+int64_t counter_bump(void *c) { return ++*(int64_t *)c; }
+void counter_free(void *c) { free(c); }
+```
+
+Eklenti dizini:
+
+```text
+geo/
+├── tulpar-ext.json
+├── geo.tpr          # Tulpar tarafı: struct tanımı
+└── lib/
+    └── libgeo.a
+```
+
+```tulpar
+// geo.tpr
+@repr(C) struct Vec2 { float x; float y; }
+```
+
+```json
+{
+  "tulpar_ext": 1,
+  "name": "geo",
+  "modules": {"geo": "geo.tpr"},
+  "functions": [
+    {"name": "vec_add", "params": ["a: struct Vec2", "b: struct Vec2"], "returns": "struct Vec2"},
+    {"name": "apply_twice", "params": ["f: fn(i64): i64", "x: i64"], "returns": "i64"},
+    {"name": "geo_version", "params": [], "returns": "str"},
+    {"name": "counter_new", "params": [], "returns": "ptr"},
+    {"name": "counter_bump", "params": ["c: ptr"], "returns": "i64"},
+    {"name": "counter_free", "params": ["c: ptr"], "returns": "void"}
+  ],
+  "link": {
+    "linux":   {"lib_dirs": ["lib"], "libs": ["geo"]},
+    "macos":   {"lib_dirs": ["lib"], "libs": ["geo"]},
+    "windows": {"lib_dirs": ["lib"], "libs": ["geo"]}
+  }
+}
+```
+
+Program:
+
+```tulpar
+import "geo";
+
+func iki_kat(int n): int { return n * 2; }
+
+Vec2 a = { x: 1.5, y: 2.0 };
+Vec2 b = { x: 0.5, y: 1.0 };
+Vec2 c = vec_add(a, b);
+print(c.x, c.y);                   // 2 3
+
+print(apply_twice(iki_kat, 5));    // 20
+print(geo_version());              // geo 1.0
+
+int h = counter_new();
+counter_bump(h);
+print(counter_bump(h));            // 2
+counter_free(h);
+```
+
+```bash
+tulpar --ext ./geo ana.tpr
+```
+
+## Manifest
+
+| Anahtar | Anlamı |
+|---------|--------|
+| `tulpar_ext` | Manifest biçim sürümü — `1`. |
+| `name` | Eklentinin adı. Aynı ad iki kez bulunursa ilki kazanır. |
+| `functions` | Açılacak C fonksiyonları (aşağıda). |
+| `modules` | Eklentinin sunduğu isteğe bağlı Tulpar modülleri: `{"içe aktarma adı": "dosya.tpr"}`. |
+| `link` | Platform başına (`linux`, `macos`, `windows`, `android`, `web`): `lib_dirs`, `libs`, isteğe bağlı `flags` ve `group` (GNU ld için `--start-group`). |
+| `on_throw` | C çalışırken bir Tulpar geri çağrısı istisna fırlatırsa ne olacağı — bkz. [Geri çağrılarda istisnalar](#geri-çağrılarda-istisnalar). |
+
+Yollar manifestin dizinine göredir; Android yolundaki `{abi}`
+`arm64-v8a` / `x86_64` olur.
+
+Her fonksiyonun bir `name`'i (Tulpar'ın onu çağırdığı ad), `"ad: tip"`
+dizgileri olarak `params`'ı (en çok 16), `returns`'ü ve isteğe bağlı
+`symbol`'ü (adla farklıysa C sembolü) ve `doc`'u (editörde üzerine
+gelince gösterilir) vardır.
+
+Bir fonksiyon adı bir yerleşiği gölgeleyemez — `"name": "sqrt"` hatadır;
+fonksiyonlarınıza önek verin (`geo_sqrt`). İki eklentinin aynı fonksiyon
+ya da modül adını sunması da hatadır.
+
+## Tipler
+
+| Manifest tipi | C tipi | Tulpar tarafı |
+|---------------|--------|---------------|
+| `i32` | `int32_t` | `int` |
+| `i64` / `int` | `int64_t` | `int` |
+| `f32` | `float` | `float` |
+| `f64` / `float` | `double` | `float` |
+| `bool` | `int` (0 / 1) | `bool` |
+| `cbool` | C `bool` / `_Bool` | `bool` |
+| `str` | `const char *` | `str` — parametre kopyalanmadan geçer, çağrı boyunca geçerlidir; dönen dizgi hemen kopyalanır (`NULL` → `""`) |
+| `ptr` | `void *` | opak bir adres tutan `int` (`NULL` = `0`) — saklayıp geri verin; üzerinde aritmetik anlamsızdır |
+| `void` | — | yalnızca dönüş tipi |
+| `struct Ad` | **değer olarak** bir C struct'ı | `@repr(C)` işaretli kutusuz bir Tulpar struct'ı |
+| `fn(tipler): tip` | bir C fonksiyon işaretçisi | bir Tulpar fonksiyonunun **adı** ya da `NULL` için `0` |
+
+C'nin `bool`'uyla bildirilen fonksiyonlar (örneğin SDL3) için `cbool`,
+eski `int` alışkanlığı için `bool` kullanın — ikisi farklı ABI'lerdir.
+
+**Struct'ların** yalnızca `int` / `float` / `bool` / `f32` / `i32`
+alanları olmalı ve programda ya da eklentinin modüllerinden birinde
+tanımlanmalıdır. Linux, macOS ve Windows'ta parametre ve dönüş değeri
+olarak çalışırlar; web ve Android hedeflerinde çalışmazlar. C'ye bir kopya
+verilir. `char`, `short`, dizi, işaretçi ya da iç içe struct alanlı bir
+struct `ptr` üzerinden geçmelidir.
+
+**Geri çağrılar** adı olan üst düzey bir fonksiyon alır — kapanış tutan
+bir değişken değil. Geri çağrı parametreleri `i32 i64 f32 f64 bool ptr
+str`, dönüş tipi `void i32 i64 f32 f64 bool ptr` olabilir; en çok 8
+parametre; hedef `async` olamaz. Derleyici adı ve argüman sayısını
+denetler. Bir geri çağrı C kitaplığının kendi thread'inden çağrılabilir;
+o zaman o thread'in bellek arenasında koşar ve paylaşılan globaller yine
+mutex ya da atomik ister.
+
+## Geri çağrılarda istisnalar
+
+C kodu yığındayken bir Tulpar geri çağrısı istisna fırlatırsa istisna C
+çerçevelerinin **üzerinden atlamaz**:
+
+- Eklenti çağrısının çevresinde `try` yoksa program her zamanki gibi
+  `Uncaught Exception` ile ve 1 koduyla biter.
+- Çevresinde `try` varsa (varsayılan, `"on_throw": "rethrow"`) istisna
+  sınırda yakalanır, C sıfır dönüş değeri görür ve normal biçimde
+  tamamlanır; C fonksiyonu Tulpar'a döndüğü anda istisna yeniden fırlar.
+- `"on_throw": "exit"` — manifestin kökünde ya da tek bir fonksiyonda —
+  hata dönüşünü işleyemeyen C kodu (bir `qsort` karşılaştırıcısı, bir olay
+  döngüsü) içindir: süreç, `try` içinde bile, yakalanmayan istisnadaki
+  gibi biter.
+
+## Eklentiler nerede aranır?
+
+Şu sırayla:
+
+1. Komut satırında `--ext <dizin>` (tekrarlanabilir; içinde
+   `tulpar-ext.json` olan bir dizin ya da manifestin kendisi);
+2. `TULPAR_EXT_PATH` — `:` ile ayrılmış liste (Windows'ta `;`);
+3. Çalışma dizinindeki `tulpar.toml`:
+
+   ```toml
+   [ext]
+   paths = ["../geo"]
+   ```
+
+Verilmiş ama bulunamayan ya da bozuk bir yol derlemeyi durdurur — asla
+sessizce atlanmaz. `tulpar version`, `fmt` ve `pkg` eklenti yüklemez.
+`tulpar` bir programı çalıştırırken çözdüğü dizinleri ona
+`TULPAR_EXT_PATH` içinde geçirir; böylece C tarafı kendi veri dosyalarını
+bulabilir. `tulpar build` ile üretilen ikili ise yalnızca kullanıcının
+kendi ortamını görür.
+
+## `tulpar bindgen` — C başlığından manifest
+
+```bash
+tulpar bindgen /usr/include/zlib.h --name zlib --lib z -o zlib/tulpar-ext.json
+tulpar bindgen /usr/include/SDL3/SDL_timer.h --prefix SDL_ --lib SDL3 -o sdl/tulpar-ext.json
+```
+
+`bindgen` bir başlığın fonksiyon bildirimlerini (tam bir C ön
+işlemcisi olmadan) ayrıştırır ve bir manifest yazar. Değerle geçen
+struct'lar üretilen bir modülde `@repr(C)` tanımlarına dönüşür. Temsil
+edemediği her bildirim — değişken argümanlı fonksiyonlar, `va_list`,
+`long double`, fonksiyon işaretçisi döndüren fonksiyonlar, temsil
+edilemeyen struct alanları — gerekçesiyle listelenir. Varsayımları da
+basılır: `long` 64 bittir (Windows'ta 32 bit), `const char *` `str`,
+yazılabilir `char *` `ptr` olur. Üretilen manifeste güvenmeden önce onu
+gözden geçirin.

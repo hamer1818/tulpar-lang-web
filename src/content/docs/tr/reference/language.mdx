@@ -1,379 +1,371 @@
 ---
 title: Dil Referansı
-description: Tulpar'ın sözdizimi, tipleri, operatörleri, kontrol akışı ve modül sistemi için tek sayfalık özet referans. Göz at veya Ctrl+F.
+description: Tulpar'ın sözdizimi, tipleri, operatörleri, kontrol akışı, fonksiyonları, jenerikleri, hata değerleri ve modül sistemi için tek sayfalık özet. Göz gezdir ya da Ctrl-F.
 ---
 
-Bu sayfa, Tulpar parser'ının kabul ettiği her formun tek yerde
-toplanmış halidir. [Dil Rehberi](/tr/guide/syntax/) her konuyu
-örneklerle anlatır; burası "ne aradığımı zaten biliyorum" durumu için
-tutulan spec-vari özet.
+Bu sayfa dilin bir bakışta özetidir — Tulpar ayrıştırıcısının kabul
+ettiği her biçim tek yerde. [Dil Rehberi](/tr/guide/syntax/) her konuyu
+örneklerle anlatır; bu sayfa ne aradığını zaten bildiğinde açık tuttuğun
+başvuru tablosudur. Bağlayıcı tanım derleyici deposundaki
+[`docs/SPEC.md`](https://github.com/hamer1818/TulparLang/blob/main/docs/SPEC.md)
+dosyasıdır — içindeki her örnek derleyicinin test takımı tarafından
+derlenip çalıştırılır.
 
 ## Dosya yapısı
 
-Bir `.tpr` dosyası top-level statement'ların sıralı listesidir:
-import'lar, fonksiyon tanımları, struct (`type`) tanımları, ve
-program başlar başlamaz çalışan herhangi bir ifade veya kontrol-akışı
-statement'ı. `main()` zorunluluğu yok — top-level statement'lar kaynak
-sırasına göre çalışır.
+Bir `.tpr` dosyası UTF-8 metindir: üst düzey deyimlerin sırasıdır —
+import'lar, fonksiyon, struct ve enum bildirimleri ve program başlarken
+çalışan diğer her deyim. `main()` zorunluluğu yoktur; üst düzey deyimler
+kaynaktaki sırayla çalışır. Deyimler `;` ile biter, satır sonunun anlamı
+yoktur.
 
 ```tulpar
-import "wings";          // import (yalnızca top-level)
+import "sonuc";          // import (yalnız üst düzeyde)
 
-type Point {             // struct tanımı
+struct Nokta {           // struct bildirimi (`type` eş anlamlısı)
     int x;
     int y;
 }
 
-func origin(): Point {   // fonksiyon tanımı
-    Point p = { x: 0, y: 0 };
+func orijin(): Nokta {   // fonksiyon bildirimi
+    Nokta p = { x: 0, y: 0 };
     return p;
 }
 
-print(origin());         // top-level ifade — başlangıçta çalışır
+print(orijin());         // üst düzey deyim — başlangıçta çalışır
 ```
 
 ## Tipler
 
-| Tip            | Literal örneği                            | Notlar                                              |
-| -------------- | ----------------------------------------- | --------------------------------------------------- |
-| `int`          | `42`, `-1`, `0xff`                        | 64-bit signed.                                      |
-| `float`        | `3.14`, `2.0`, `-0.5`                     | 64-bit IEEE 754.                                    |
-| `bool`         | `true`, `false`                           |                                                     |
-| `str`          | `"merhaba"`, `t"x={n}"`                   | UTF-8. `t"..{expr}.."` interpolasyon; `+` çevirir.  |
-| `json`         | `{"k": 1}`, `[1, 2, 3]`                   | Runtime'da object/array/scalar tagged-union.        |
-| `array<T>`     | `[1, 2, 3]`                               | `T` ∈ `int / float / str / bool / json` (+ `u8…u64 / f32`, aşağıda). |
-| `void`         | —                                         | Sadece dönüş tipi olabilir — `void` değer yok.      |
-| `u8 u16 u32 u64 f32` | `5u`, `255u8`, `1.5f`               | Sabit genişlikli — sonraki bölüm.                   |
-| `<TipAdı>`     | `Point p = { x: 1, y: 2 };`               | Kullanıcı `type` ile tanımlar.                      |
+| Tip | Literal örneği | Not |
+|-----|----------------|-----|
+| `int` | `42`, `-1`, `0xff`, `0b1010` | 64 bit işaretli. |
+| `float` | `3.14`, `1e3`, `-0.5` | 64 bit IEEE 754. |
+| `bool` | `true`, `false` | |
+| `str` | `"selam"`, `t"x={n}"` | Değişmez UTF-8. `t"..{ifade}.."` araya değer yerleştirir. |
+| `int[]` `float[]` `str[]` `bool[]` `json[]` | `[1, 2, 3]` | Tipli diziler (`arrayInt`, `arrayStr`, … eski yazımdır). |
+| `array` | `[1, "a", true]` | Tipsiz dizi — her tipten eleman. |
+| `json` | `{"k": 1}`, `[1, 2]` | Dinamik değer: nesne, dizi ya da skaler. |
+| `var` / `let` | — | Tipi çıkarılan / dinamik yerel. |
+| `struct Ad { … }` | `Nokta p = { x: 1, y: 2 };` | Adlandırılmış kayıt — bkz. [Yapılar](/tr/guide/structs/). |
+| `Ad[]` | `Nokta[] ps = [];` | Tipli struct dizisi, bitişik saklanır (yalnız `int`/`float`/`bool` alanlı struct'lar). |
+| `enum Ad { … }` | `Renk.KIRMIZI` | Adlandırılmış **tamsayı** sabitleri. |
+| `(T, U)` | `return a, b;` | Tuple — çoklu dönüş değeri. |
+| `void` | — | Yalnız dönüş tipi. |
 
-`var` (ve aliası `let`, tipsiz) ve `null` da rezerve. `var` tipi
-inferer'a bırakır, `null` ise atanmamış slot/değişkenin "yokluk"
-değeridir.
+Statik tipler derlemeden **önce** denetlenir: uyuşmazlıklar `[typecheck]`
+uyarısıdır, `--strict` bunları hataya çevirir. Çalışma anında her değer
+bir tip etiketi taşır; tipli yollar kutusuz çalışır.
 
-**String interpolation.** `t"total: {n} adet"` bir *t-string*'tir: her
-`{expr}` değerlendirilip yerleştirilir. Her zaman `str` üretir (`t"{n}"`
-bile); literal süslü parantez `\{` / `\}` ile yazılır. Düz `+` de çalışır
-ve çevirir — `"n=" + 5`, `"n=5"` olur, `toString()` gerekmez.
+`null`, `json` yuvaları ve atanmamış değişkenler için "yok" değeridir.
+`int / int` sonucu `int`'tir (sıfıra doğru keser). İki farklı skaler tipi
+`==` ile karşılaştırmak derlemeden önce "hep sabit" diye raporlanır.
 
-## Sabit genişlikli sayısal tipler
+**Dizgiler.** `+` birleştirir ve öbür işleneni metne çevirir —
+`"n=" + 5` sonucu `"n=5"`. *t-dizgi* `t"toplam: {n}"` her `{ifade}`'yi
+hesaplar ve her zaman `str` üretir; düz süslü parantezi `\{` / `\}` diye
+yaz. Kaçışlar: `\n \t \r \" \\`, `\b \f \v \a`, sekizlik `\033` ve
+`\uXXXX` / `\u{1F600}` (UTF-8 olarak yazılır).
 
-3.48'den (K047) beri beş sabit genişlikli tip `int` (64-bit işaretli) ve
-`float`'ın (64-bit IEEE 754) **yanında** durur — o ikisi değişmedi.
-
-| Tip   | Genişlik | Aralık / duyarlık               | Aritmetik                                                         |
-| ----- | -------- | ------------------------------- | ----------------------------------------------------------------- |
-| `u8`  | 1 bayt   | `0 .. 255`                      | 2⁸ modunda sarar; `/` `%` işaretsiz; `>>` mantıksal; `<` işaretsiz |
-| `u16` | 2        | `0 .. 65535`                    | 2¹⁶ modunda sarar                                                 |
-| `u32` | 4        | `0 .. 4294967295`               | 2³² modunda sarar                                                 |
-| `u64` | 8        | `0 .. 18446744073709551615`     | 2⁶⁴ modunda sarar                                                 |
-| `f32` | 4        | IEEE 754 tek duyarlık (~7 hane) | gerçekten tek duyarlık (f64'e terfi edilip geri kırpılmaz)        |
-
-Adlar **bağlamsaldır**: `u32 x;`, `func f(f32 v): u32`, `u8[] px`,
-`type V { f32 x; u8 r; }` tiptir; ama `float f32 = 1.0;` geçerli bir değişken
-adı olarak kalır ve `u32(x)` bir dönüşüm çağrısıdır.
-
-### Sabitler
-
-| Yazım           | Tip   |
-| --------------- | ----- |
-| `5u`, `0xFFu`   | `u32` |
-| `255u8`, `7u16`, `5u32`, `18446744073709551615u64` | yazıldığı gibi |
-| `1.5f`, `2f`, `1e3f`, `0.5f32` | `f32` |
-
-`u` / `f` C ve GLSL'i izler — Tulpar shader alt kümesi (`.tprs`) yerini
-aldığı GLSL gibi `1u` / `0.5f` yazar; genişlik açık biçimler (`u8`, `u64`)
-tek harfin söyleyemediğini kapsar. Sonekli sabit tipine sığmalı (`256u8`
-derleme hatası; sessizce sarmaz).
-
-**Soneksiz** sabit sığıyorsa bağlamına uyar (Go/Rust sabit kuralı):
-`u32 x = 5;`, `u32 a` ile `a + 1`, `f32 g = 0.5;`, `u8[]`'e `push(px, 7)`.
-`u8 b = 300;` ve `u32 k = -1;` derleme hatasıdır.
-
-### Dönüşümler
-
-Örtük dönüşüm **yalnız** kayıpsız genişletmede:
-
-- `u8 → u16 → u32 → u64`
-- `u8 / u16 / u32 → int` (her değer i64'e sığar)
-- `f32 → float`
-
-Geri kalan her şey — daraltma, işaret değişimi, int ↔ ondalık — açık dönüşüm
-çağrısı ister: `u8(x)`, `u16(x)`, `u32(x)`, `u64(x)`, `f32(x)`, `i64(x)`
-(→ `int`), `f64(x)` (→ `float`). Davranış her girdi için tanımlı (tanımsız
-davranış yok; Rust'ın `as` kuralları):
-
-| Kaynak → hedef           | Kural                                                   | Örnek                         |
-| ------------------------ | ------------------------------------------------------- | ----------------------------- |
-| tamsayı → `uN`           | **sarar** (alt N bit)                                   | `u8(300) == 44`, `u32(-1) == 4294967295` |
-| float / `f32` → `uN`     | **doyurur**, sıfıra doğru kırpar, NaN → 0               | `u8(300.7) == 255`, `u8(-3.5) == 0` |
-| float / `f32` → `int`    | doyurur, sıfıra doğru, NaN → 0                          | `i64(f32(2.75)) == 2`         |
-| `u64` → `int`            | bit deseni aynen                                        | `i64(u64(-1)) == -1`          |
-| tamsayı → `f32` / float  | en yakın gösterilebilen değer                           | `f32(16777217) == 16777216`   |
-| `float` → `f32`          | en yakına yuvarlar (taşma ±inf)                         | `f32(0.1)` = 0.100000001490116… |
-| dizgi → bunlardan biri   | derleme hatası — `toInt` / `toFloat` ile ayrıştır       |                               |
-
-### Karışık işlem hatadır
-
-C'nin **sessiz terfisi yok**. İşlenenleri sabit genişlikli bir tip ile başka
-bir ailedeki bir tip olan ikili işleç, açık dönüşüm isteyen bir derleme
-hatasıdır:
+## Değişkenler ve sabitler
 
 ```tulpar
-u32 x = 1u;
-int y = 2;
-print(x + y);          // hata: 'u32 + int': karisik tipli islem ortuk terfi edilmez
-print(x + u32(y));     // 3
+int x = 10;              // tipli, ilk değerli
+str ad = "Hamza";
+bool bayrak;             // ilk değersiz: atanana kadar 0 tutar
+var n = 7;               // tip ilk değerden çıkarılır
+let sayac = 0;           // `var` ile eş anlamlı
+const SINIR = 100;       // yeniden atamak derleme hatasıdır
+const int EN_COK = 5;    // tipi açıkça verilmiş sabit
 ```
-
-Aynı aile içinde dar işlenen genişler (`u8 + u32 → u32`); `f32 (işleç)
-float` `f32`'yi genişletip f64'te hesaplar. İşaretsiz değerin tekli eksisi
-hatadır (sarma isteniyorsa `0u - x` yazın); `~x` genişlik içinde bitleri
-çevirir. Kaydırma: sonuç sol işlenenin tipinde, sayım herhangi bir tamsayı
-olabilir, sayım ≥ genişlik `0` verir. İşaretsiz sıfıra bölme `int`'teki gibi
-yakalanabilir bir çalışma zamanı hatasıdır.
-
-### Struct, dizi, FFI
-
-- Struct alanları gerçek genişlikte, C yerleşimiyle saklanır:
-  `type Rgba { u8 r; u8 g; u8 b; u8 a; }` 4 bayttır. (3.48'den önce `f32`
-  alan *okunduğunda* `float` veriyordu; artık `f32` verir — `float v = p.x`
-  yine çalışır, `p.x != 0.1` ise sabit uyduğu için f32'de karşılaştırılır.)
-- `u32[] a`, `f32[] v`, `u8[] px` eleman genişliğinde ardışık tamponlardır
-  (`u8[]` eleman başına 1 bayt): sabitler, `push`, `pop`, `remove_at`, `len`,
-  `a[i]`, `a[i] += …`, `for (x in a)` (x eleman tipinde); `print`/`toJson`
-  düz sayılar yazar.
-- Yerel eklentiler (`tulpar-ext.json`): `u8`/`uint8_t`, `u16`/`uint16_t`,
-  `u32`/`uint32_t`, `u64`/`uint64_t` ve `f32` **birebir** eşlenir — C
-  `uint32_t` `0xFFFFFFFFu` döndürünce Tulpar `4294967295` görür (`-1` değil),
-  `f32` parametre gerçekten tek duyarlıklı geçer. Bildirimde `float` tarihsel
-  anlamını korur (Tulpar `float` = C `double`); C `float` için `f32` yazın.
-
-### Bilinen sınırlar
-
-- 2⁶³ ve üstündeki bir `u64` **dinamik** bir kaba (`json`, tipsiz dizi,
-  tipsiz parametre) kaçarsa orada bit deseniyle saklanır ve negatif `int`
-  görünür; tipli yollar (`print(x)`, `toString`, `"…" + x`, struct ve `u64[]`
-  metni) işaretsiz yazar.
-- `print(f32)` değerin tam double açılımını yazar (`print(0.1f)` →
-  `0.10000000149011612`) — `f32` struct alanı hep böyle yazıyordu.
-- Sabit genişlikli yerel ya da parametre henüz bir kapanış (closure)
-  tarafından yakalanamaz (derleme hatası, sessiz kopya değil).
-  `call("f", …)` çağrı noktası denetimini atlar ve açık dönüşüm kurallarıyla
-  çevirir.
-
-## Değişkenler
-
-```tulpar
-int x = 10;              // tipli, başlangıç değerli
-str name = "Hamza";
-bool flag;               // tipli, varsayılan (0 / "" / false / null)
-var n = 7;               // tip başlangıç değerinden çıkarılır
-let count = 0;           // `var` ile aynı
-```
-
-`let` ve `var` birbirinin yerine geçer — `let` "değişmeyecek" niyetini
-belirtir ama dil bunu zorunlu kılmaz.
 
 ## Operatörler
 
-| Kategori    | Operatörler                                                |
-| ----------- | ---------------------------------------------------------- |
-| Aritmetik   | `+`, `-`, `*`, `/`, `%`, tekli `-`                         |
-| Karşılaş.   | `==`, `!=`, `<`, `<=`, `>`, `>=`                           |
-| Mantıksal   | `&&`, `\|\|`, tekli `!`                                    |
-| Atama       | `=`, `+=`, `-=`, `*=`, `/=`                                |
-| Artır/azalt | `x++`, `x--` (sadece statement; ifade değil)               |
-| Subscript   | `arr[i]`, `obj["key"]`, `obj.key` (`["key"]` sugar'ı)      |
-| Çağrı       | `f(args)`, `mod.func(args)` (alias'lı import)              |
+Öncelik, en yüksekten başlayarak; aynı satırdakiler soldan sağa birleşir.
 
-Öncelik (yüksekten düşüğe):
+| Düzey | Operatörler |
+|-------|-------------|
+| son ek | çağrı `f(…)`, indeks `a[i]`, üye `.`, `x++`, `x--` |
+| tekli | `-x`, `!x`, `~x` |
+| 10 | `*` `/` `%` |
+| 9 | `+` `-` |
+| 8 | `<<` `>>` (`+`'dan gevşek: `1 << 2 + 1` sonucu `8`) |
+| 7 | `<` `>` `<=` `>=` |
+| 6 | `==` `!=` |
+| 5 | `&` |
+| 4 | `^` |
+| 3 | `\|` |
+| 2 | `&&` (kısa devre) |
+| 1 | `\|\|` (kısa devre) |
+| 0 | `k ? a : b` (sağdan birleşir) |
+| atama | `=` `+=` `-=` `*=` `/=` `%=` `<<=` `>>=` `&=` `\|=` `^=` |
 
-1. Postfix: çağrı `(...)`, subscript `[...]`, üye `.`, artır `++`/`--`
-2. Tekli: `-`, `!`
-3. `*`, `/`, `%`
-4. `+`, `-`
-5. `<`, `<=`, `>`, `>=`
-6. `==`, `!=`
-7. `&&`
-8. `||`
-9. Atama: `=`, `+=`, ...
+`x++` / `x--` eski değeri veren birer ifadedir (`int j = i++;`).
+Erişim: `a[i]` (diziler, 0 tabanlı; sınır dışı çalışma anı hatası),
+`o["anahtar"]` ve `o.anahtar` (nesne ya da struct alanı).
 
 ## Kontrol akışı
 
 ```tulpar
-if (kosul) { ... }
-if (kosul) { ... } else if (digeri) { ... } else { ... }
+int n = 3;
+int puan = 15;
 
-while (kosul) { ... }
+if (n > 0) { print("pozitif"); } else if (n < 0) { print("negatif"); } else { print("sifir"); }
 
-for (int i = 0; i < n; i = i + 1) { ... }
-// `i = i + 1` yerine `i++` ya da `i += 1` da geçerli
+while (n > 0) { n--; }
 
-// for-each — bir diziyi, string'in karakterlerini veya range(n)'i gez.
-// Parantez şart; döngü değişkeni çıkarsanır (tip yok, `var` yok).
+for (int i = 0; i < 3; i++) { print(i); }
+
+// Bir dizi, bir dizginin karakterleri ya da range(n) üzerinde dolaşma.
+// Parantez zorunlu; döngü değişkenine tip yazılmaz.
 for (x in [10, 20, 30]) { print(x); }
-for (i in range(n))     { print(i); }
+for (i in range(3))     { print(i); }
 
-break;       // en içteki döngüden çık
-continue;    // bir sonraki iterasyona atla
-return;      // void fonksiyondan çık
-return ifade; // değerle çık
+// break / continue / return C'deki gibi çalışır.
 
-// match — Rust tarzı; bir *ifadedir* (değer üretir).
-str grade = match score {
-    90        => "A",       // literal
-    1 | 2 | 3 => "low",     // alternatifler
-    10 .. 20  => "mid",     // kapsayıcı aralık
-    _         => "other"    // joker
+// match bir ifadedir — değer üretir.
+str not_ = match puan {
+    90        => "AA",       // literal
+    1 | 2 | 3 => "dusuk",    // alternatifler
+    10 .. 20  => "orta",     // kapalı aralık
+    _         => "diger"     // joker
 };
-// Blok kollarıyla statement konumunda da geçerli:
-match cmd { "go" => { run(); }, _ => { stop(); } }
-
-// Destructuring — çıplak tanımlayıcı BAĞLAR, literal KISITLAR, `_`
-// yok sayar, `..rest` dizi kuyruğunu yakalar. Desenler iç içe geçer.
-match arr {
-    []             => "empty",
-    [0, second]    => "leading zero",      // 0 kısıtlar, second bağlar
-    [head, ..tail] => "head + tail",
-};
-match user {                                // json obje / struct alanları
-    {role: "admin", name} => "admin " + name,
-    {name}                => "user " + name,
-};
-match shape {                               // tipli struct varyant desenleri
-    Circle{r: 0} => "point",
-    Rect{w, h}   => w * h,
-};
-match req { {user: {id}, path} => handle(id, path), _ => skip() };  // iç içe
+print(not_);                  // orta
 ```
 
-`match` subject'ini bir kez değerlendirir ve ilk eşleşen kolu alır.
-Desenler: skaler literal (int / string / bool), `|`-alternatifler,
-`lo .. hi` aralıkları ve dizilerin (`[a, b]`, `[head, ..tail]`), JSON
-objelerinin / struct alanlarının (`{role: "admin", name}`) ve tipli
-struct varyantlarının (`Circle{r}`) **destructuring**'i — ki iç içe
-geçer. `_` joker (catch-all)'dır.
+`match` konusunu bir kez hesaplar ve eşleşen ilk kolu alır. Desenler:
 
-`for (x in koleksiyon)` for-each'i dizi, string ve `range(n)` üzerinde
-çalışır (yukarı bakın). Object üzerinde henüz yok; anahtarlar için
-`keys(obj)` dizisini gezin.
+| Desen | Eşleştiği |
+|-------|-----------|
+| `90`, `"git"`, `true` | literal |
+| `1 \| 2 \| 3` | alternatiflerden biri |
+| `10 .. 20` | kapalı aralık |
+| `_` | her şey |
+| `[]`, `[a, b]`, `[bas, ..kalan]` | diziler; çıplak ad **bağlar**, literal **kısıtlar** |
+| `{rol: "admin", ad}` | nesne / struct alanları; `rol` kısıtlar, `ad` bağlar |
+| `Daire{r: 0.0}` | alan kısıtlı tipli struct |
+| `Renk.KIRMIZI` | enum üyesi |
+
+Desenler iç içe geçebilir (`{user: {id}, path}`). Deyim konumunda kollar
+blok olabilir: `match komut { "git" => { calis(); }, _ => { dur_(); } }`.
 
 ## Fonksiyonlar
 
 ```tulpar
-// Pozisyonel parametreler; tip isimden önce.
-func add(int a, int b): int {
+func topla(int a, int b): int {    // tipli parametreler ve dönüş
     return a + b;
 }
 
-// Dönüş tipi yoksa = void (veya json döndürürseniz json).
-func greet(str name) {
-    print("Merhaba, " + name);
+func selamla(ad) {                 // tipsiz parametre = dinamik değer
+    print("Merhaba, " + ad);
 }
 
-// Recursive çağrılar destekleniyor (forward reference otomatik çözülür).
-func fib(int n): int {
+func fib(int n): int {             // özyineleme; ileri başvuru serbest
     if (n <= 1) { return n; }
     return fib(n - 1) + fib(n - 2);
 }
 ```
 
-`call("name")` ile isimle çağrı yapılır; router / handler tablolarında
-işe yarar.
+- Eksik kalan sondaki argümanlar varsayılan değeri (`0`) alır; fazla
+  argümanı tip denetimi raporlar (`--strict` ile hata).
+- **Aşırı yükleme yoktur** — aynı adlı ikinci üst düzey fonksiyon hatadır.
+- Fonksiyon adı bir değerdir: aktarılır ve `call(f, a, b)` ile çağrılır;
+  `call("ad", …)` adı çalışma anında arar (literal ad hiçbir fonksiyona
+  uymuyorsa tip denetimi uyarır).
 
-## Struct (`type`)
+### Lambda'lar ve kapanışlar
 
 ```tulpar
-type Point {
-    int x;
-    int y;
+var topla = (int a, int b) => a + b;        // topla(2, 3) == 5
+var kare  = (int x) => { return x * x; };   // blok gövde
+
+func sayac_yap() {
+    int c = 0;
+    return () => { c = c + 1; return c; };  // `c`'yi referansla yakalar
 }
-
-// Literal başlangıç.
-Point p = { x: 3, y: 4 };
-print(p.x);              // 3
-
-// Değer ile geçer; kopya üzerinde değiştir.
-func translate(Point p, int dx, int dy): Point {
-    Point q = { x: p.x + dx, y: p.y + dy };
-    return q;
-}
+var tik = sayac_yap();                      // tik() -> 1, 2, 3, ...
 ```
 
-Struct alanlarına `.` ile erişilir (`["alan"]` sugar'ı). Struct'ta
-`==` şu an alan-bazlı (json davranışı).
+Kapanışlar çevreleyen yerelleri **referansla** yakalar. `for` başlığında
+ya da gövdesinde bildirilen değişken her turda yenidir (JavaScript'in
+`let`'i gibi); döngüde üretilen kapanışların her biri kendi değerini
+görür. Döngüden *önce* bildirilen değişken paylaşılır. Bir nesne alanında
+saklanan kapanış nokta ile çağrılır: `o.isleyici(x)`.
 
-## JSON / array
+### Yöntemler
 
 ```tulpar
-json o = { "name": "Hamza", "age": 24, "tags": ["admin", "user"] };
-print(o["name"]);                // "Hamza"
-print(o.tags[0]);                // "admin"
-o["age"] = 25;                   // değiştir
-o["yeni_alan"] = true;           // ekle
-push(o.tags, "verified");        // yardımcı builtin
+struct Kare { int kenar; }
+func Kare.alan(): int { return self.kenar * self.kenar; }   // yöntem: örtük `self`
+func cevre(Kare k): int { return 4 * k.kenar; }             // serbest fonksiyon
 
-// Array:
-array<int> nums = [1, 2, 3];
-push(nums, 4);
-int n = length(nums);            // 4
+Kare q;
+q.kenar = 3;
+print(q.alan());        // 9
+print(q.cevre());       // 12 — serbest fonksiyon yöntem gibi çağrılabilir
 ```
 
-`json` runtime tagged-union'dur — aynı değer bir object, array, string,
-sayı veya null olabilir.
+`x.ad(argümanlar)` alıcının statik tipine göre çözülür; uyan yöntem
+yoksa alıcı ilk argüman olur (`cevre(q)`).
+v3.49'da `func Tip.ad()` yöntemleri yalnız bütün alanları `int` / `float` /
+`bool` olan struct'larda çalışır; diğerleri için serbest fonksiyon biçimini kullan.
 
-## Modüller ve import
+## Yapılar (struct)
 
 ```tulpar
-import "wings";              // tüm top-level fonksiyonları scope'a getirir
-import "wings" as w;         // namespace'li — `w.listen(...)` ya da `w__listen(...)`
-import "./local/util.tpr";   // path import (kaynağa göre relative)
+struct Nokta { int x; int y; }
+
+Nokta p = { x: 3, y: 4 };    // literal ile ilk değer
+Nokta o;                     // atanmamış alanlar 0 okunur
+p.x = 10;
+print(p);                    // Nokta { x: 10, y: 4 }
+
+Nokta[] ps = [];             // tipli struct dizisi
+push(ps, p);
+ps[0].y += 1;
 ```
 
-Çözüm sırası: literal path → `path.tpr` →
-`tulpar_modules/<name>/<name>.tpr` → `tulpar_modules/<name>.tpr` →
-embedded stdlib. Lockfile + sürüm spesleri için
-[Paket Yöneticisi](/tr/ecosystem/package-manager/) sayfasına bakın.
+Bütün alanları `int` / `float` / `bool` olan struct bir **değerdir**
+(atamada, parametrede ve dönüşte kopyalanır). Dizgi ya da dizi alanı olan
+struct bir **referanstır** (atama paylaşır). `struct`'tan önce yazılan
+`@repr(C)` [yerel eklentiler](/tr/ecosystem/native-extensions/) için C
+yerleşimi sözü verir.
+
+## Enum, tuple, jenerikler
+
+```tulpar
+enum Renk { KIRMIZI, YESIL = 5, MAVI }       // 0, 5, 6
+Renk r = Renk.MAVI;                          // `Renk` demek `int` demek
+
+func bolum(int a, int b): (int, int) { return a / b, a % b; }
+int q, k = bolum(17, 5);                     // aç
+var t = bolum(9, 4);                         // ya da tuple'ı tut: t._0, t._1
+
+func ilk<T>(T[] xs): T { return xs[0]; }     // jenerik fonksiyon
+struct Kutu<T> { T deger; }                  // jenerik struct
+Kutu<str> b;
+b.deger = ilk(["a", "b"]);
+print(ilk<int>([9]));                        // açık tip argümanı
+```
+
+Jenerikler **tip silme** ile uygulanır: tek gövde, `T` çalışma anında
+dinamik değerdir; tip denetimi `T`'yi her çağrı yerinde bağlar ve
+çelişen kullanımları raporlar. Bkz.
+[Enum, Tuple ve Jenerikler](/tr/guide/enums-generics/).
+
+## JSON ve diziler
+
+```tulpar
+json o = { "ad": "Ada", "yas": 36, "etiketler": ["admin"] };
+print(o["ad"]);                  // Ada
+print(o.etiketler[0]);           // admin
+o["yas"] = 37;                   // değiştir
+o["onayli"] = true;              // anahtar ekle
+push(o.etiketler, "kullanici");
+
+int[] sayilar = [1, 2, 3];
+push(sayilar, 4);
+print(len(sayilar));             // 4
+```
+
+Diziler, `json` değerleri ve referans struct'lar yerel atamada,
+parametrede ve dönüş değerinde **paylaşılır**; bir **global** değişkene
+atama derin kopya saklar. Bkz. [Bellek](/tr/guide/memory/).
 
 ## Hata yönetimi
 
 ```tulpar
+func riskli() { throw {"code": 500, "msg": "patladi"}; }
+
 try {
     riskli();
 } catch (e) {
-    print("hata: " + toString(e));
+    print("eyvah: " + toString(e));
 } finally {
-    temizle();
+    print("temizlik");
 }
-
-throw "hata mesajı";
-throw {"code": 500, "msg": "patladı"};
 ```
 
-`catch (e)` fırlatılan değeri `e`'ye bağlar (json olarak). `finally`
-yakalanmamış throw'da bile çalışır.
+`throw` her değeri kabul eder; `catch (e)` onu bağlar. Yakalanmayan
+istisna mesajını basar ve süreç **1** ile çıkar.
+
+Hataları değer olarak taşımak için `import "sonuc";` (ya da `"result"`)
+ve `?` operatörü:
+
+```tulpar
+import "sonuc";
+
+func cozumle(str s): json {
+    int n = toInt(s);
+    if (n <= 0) { return hata("gecersiz: " + s); }
+    return tamam(n);
+}
+
+func iki_kat(str s): json {
+    int n = cozumle(s)?;         // hataysa aynı sonuç hemen döner
+    return tamam(n * 2);
+}
+
+print(ac(iki_kat("21")));        // 42
+```
+
+`?` bir fonksiyon gövdesinde, deyimin **sonunda** yazılır (bildirim,
+atama, `return`, ifade deyimi). Bkz.
+[Hata Yönetimi ve Result](/tr/guide/error-handling/).
 
 ## Async / await
 
 ```tulpar
-async func fetch(int id) {        // hemen bir promise döndürür
-    await sleep_async(20);        // bloklamaz; bu sırada başka görevler koşar
+async func getir(int id): int {
+    await sleep_async(20);       // bloklamaz; bu arada başka görevler koşar
     return id * 2;
 }
 
-var p = fetch(21);                // kuyruğa alındı, henüz koşmadı
-int r = await p;                  // sür → 42
+var p = getir(21);               // kuyruğa girdi, henüz çalışmadı
+int r = await p;                 // sür -> 42
 
-// gather: birçoğunu eşzamanlı bekle, sonuçlar argüman sırasında
-var all = await gather(fetch(1), fetch(2));
+var hepsi = await gather(getir(1), getir(2));   // [2, 4], argüman sırasıyla
 ```
 
-`async func`'lar tek-thread'li bir event loop üzerinde stackful
-coroutine'lerdir; birini çağırmak bir görev kuyruğa alıp promise
-döndürür, `await` onu sürer. Yakalanmayan bir `throw` promise'i reject
-eder ve `await` onu yeniden fırlatır; yani sıradan `try` / `catch` async
-hataları yakalar. En fazla 16 parametre. Tam model ve bloklamayan HTTP
-istemcisi için [Async / Await rehberine](/tr/guide/async/) bakın.
+`async func`'lar tek iş parçacıklı bir olay döngüsünde yığınlı
+coroutine'lerdir. Yakalanmayan `throw` promise'i reddeder, `await` onu
+yeniden fırlatır. `with_timeout(p, ms)` ve `cancel(p)` bir görevi
+sınırlar ve durdurur. Bkz. [Async / Await rehberi](/tr/guide/async/).
+
+## Modüller ve import
+
+```tulpar
+import "wings";              // her üst düzey fonksiyon kapsama girer
+import "http_client" as http;  // ad alanlı: http.http_get(...) ya da http__http_get(...)
+```
+
+:::caution[Bilinen sorun]
+v3.49'da sunucu modüllerinin kendisine takma ad vermek derlenmiyor —
+`import "wings" as w;` ve `import "router" as r;` modülün içinden gelen
+bir "fonksiyon bulunamadı" hatasıyla duruyor. Bu ikisini takma adsız
+içe aktar.
+:::
+
+`import "ad"` için çözüm sırası:
+
+1. gömülü standart kitaplık (`wings`, `router`, `test`, `sonuc`, …)
+2. yüklü bir [yerel eklentinin](/tr/ecosystem/native-extensions/) modülü
+3. **içe aktaran dosyanın** yanındaki `ad.tpr` / `ad`
+4. aynısı çalışma dizininde
+5. `tulpar_modules/ad/ad.tpr`, sonra `tulpar_modules/ad.tpr`
+
+Modül mutlak yoluyla tanınır; ikinci import etkisizdir. Bkz.
+[Modüller ve İçe Aktarma](/tr/guide/modules/) ve
+[Paket Yöneticisi](/tr/ecosystem/package-manager/).
+
+## Nitelikler
+
+| Nitelik | Nereye | Etkisi |
+|---------|--------|--------|
+| `@frame` | fonksiyon | Gövdeyi bir arena kontrol noktasına sarar; dönüş değeri korunur. |
+| `@no_alloc` | fonksiyon | Gövde bellek ayırabiliyorsa `[typecheck]` raporu (`--strict` ile hata). |
+| `@thread_local` | global | İş parçacığı başına bir kopya. |
+| `@repr(C)` | struct | C alan yerleşimi; struct'ı C'ye geçirmek için. |
 
 ## Yorumlar
 
@@ -382,41 +374,43 @@ istemcisi için [Async / Await rehberine](/tr/guide/async/) bakın.
 /* Blok yorum — iç içe geçmez. */
 ```
 
-## Rezerve edilmiş anahtar kelimeler
+## Anahtar kelimeler
 
-```
-async       await       break       catch       continue    do
-else        false       finally     for         func        if
-import      in          let         match       null        return
-throw       true        try         type        var         void
-while
-```
+Her anahtar kelimenin Türkçe eşleri vardır; **hepsi** ayrılmıştır ve ad
+olarak kullanılamaz (`int dur = 3;` kelimeyi adıyla söyleyen bir hatadır).
 
-Tip-adı keyword'leri (`int`, `float`, `str`, `bool`, `json`, `array`)
-de tip olarak kullanıldığında rezervedir; identifier içinde
-underscore ile geçebilir (`int_value`, `array_size`).
+| İngilizce | Türkçe |
+|-----------|--------|
+| `if` `else` | `eğer`/`eger`, `yoksa`/`değilse`/`degilse` |
+| `while` `for` `in` | `iken`/`tekrar`, `için`/`icin`, `içinde`/`icinde` |
+| `break` `continue` `return` | `dur`, `devam`/`devam_et`, `döndür`/`dondur`/`don`/`geri_döndür`/`geri_dondur` |
+| `func` `struct`/`type` `enum` | `fonksiyon`/`fonk`/`işlev`/`islev`, `tip`, `sayım`/`sayim` |
+| `var`/`let` `const` `move` | `değişken`/`degisken`, —, `taşı`/`tasi` |
+| `try` `catch` `finally` `throw` | `dene`, `yakala`, `sonunda`, `fırlat`/`firlat` |
+| `match` `async` `await` `import` | `eşle`/`esle`, —, `bekle`, `içe_aktar`/`ice_aktar` |
+| `true` `false` `null` | `doğru`/`dogru`, `yanlış`/`yanlis`, — |
+| `int` `float` `str` `bool` `array` `json` | `tamsayı`/`tamsayi`, `ondalık`/`ondalik`, `metin`, `mantıksal`/`mantiksal`, `dizi`, — |
 
-## CLI özet tablosu
+`move` ayrılmıştır ama henüz bir anlamı yoktur.
 
-| Komut                          | Etki                                                       |
-| ------------------------------ | ---------------------------------------------------------- |
-| `tulpar foo.tpr`               | AOT derle + çalıştır, hata olursa VM'e düşer.              |
-| `tulpar --vm foo.tpr`          | Bytecode VM — hızlı başlangıç, yavaş steady-state.         |
-| `tulpar build foo.tpr [out]`   | Standalone native binary.                                  |
-| `tulpar --repl`                | İnteraktif prompt (VM destekli).                           |
-| `tulpar fmt foo.tpr [-w]`      | Kaynak formatlayıcı.                                       |
-| `tulpar pkg <subcmd>`          | Paket yöneticisi — bkz. [Paket Yöneticisi](/tr/ecosystem/package-manager/). |
-| `tulpar --lsp`                 | stdio üzerinde LSP server (editör eklentileri kullanır).   |
-| `tulpar typecheck foo.tpr`     | Standalone tip kontrolcüsü (build pre-pass olarak da çalışır). |
-| `tulpar update [--check]`      | Resmi sürümden self-update.                                |
+## Henüz tanımlanmamış
 
-Tam CLI referansı (env değişkenleri dahil)
-[CLI Referansı](/tr/reference/cli/) sayfasında.
+Dizgi indekslemenin bayt mı karakter mi olduğu, `float` biçimlendirme
+kuralları, tamsayı taşması, `json` eşitliği, modül döngüleri ve `finally`
+içinde `return` bu sürümde tanımlı değildir. Bunlara dayanan kod bugünkü
+uygulamaya dayanır.
 
-## Bu sayfa rehberden nasıl ayrılır
+## CLI özeti
 
-[Dil Rehberi](/tr/guide/syntax/) aynı yüzeyi çalıştırılabilir
-örneklerle ve motivasyonla anlatır; burası başka bir sekmede açık
-tuttuğun lookup tablosu. Burada bir şey yanlış görünüyorsa rehber
-sayfaları ve kaynak (`src/parser/parser.cpp` + `src/lexer/lexer.cpp`)
-kesin cevaptır.
+| Komut | Etkisi |
+|-------|--------|
+| `tulpar foo.tpr` | AOT derle ve çalıştır (tek çalıştırma yolu). |
+| `tulpar build foo.tpr [out]` | Bağımsız yerel ikili. |
+| `tulpar fmt foo.tpr` | Kaynak biçimlendirici. |
+| `tulpar typecheck foo.tpr` | Tip denetleyici (derleme öncesi de koşar). |
+| `tulpar pkg <alt-komut>` | Paket yöneticisi — bkz. [Paket Yöneticisi](/tr/ecosystem/package-manager/). |
+| `tulpar --lsp` | stdio üzerinde dil sunucusu. |
+| `tulpar update [--check]` | Resmî sürümden kendini günceller. |
+
+Ortam değişkenleri dahil tam liste [CLI Referansı](/tr/reference/cli/)
+sayfasındadır.

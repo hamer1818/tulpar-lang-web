@@ -47,7 +47,7 @@ head:
             "name": "Tulpar hangi platformlarda çalışır?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Linux, macOS ve Windows (hem MSVC hem MinGW araç zincirleriyle). Derleyici CMake ile inşa edilir ve LLVM 18 veya üzerini gerektirir."
+              "text": "Sürüm ikilileri Linux x64, Apple Silicon macOS ve Windows x64 (MinGW/UCRT64) için yayınlanır. Programlar tarayıcı (WebAssembly) ve Android için de derlenebilir. Derleyiciyi kaynaktan derlemek CMake ve LLVM 18 veya üzerini gerektirir."
             }
           },
           {
@@ -128,8 +128,10 @@ geliştirilir.
 
 ## Tulpar hangi platformlarda çalışır?
 
-Linux, macOS ve Windows (hem MSVC hem MinGW araç zincirleriyle). Derleyici
-CMake ile inşa edilir ve LLVM 18 veya üzerini gerektirir.
+Sürüm ikilileri Linux x64, Apple Silicon macOS ve Windows x64 (MinGW/UCRT64;
+MSVC desteklenmiyor) için yayınlanır. Programlar tarayıcı (WebAssembly) ve
+Android için de derlenebilir — bkz. [Hedefler](/tr/ecosystem/targets/).
+Derleyiciyi kaynaktan derlemek CMake ve LLVM 18 veya üzerini gerektirir.
 
 ## Tulpar nasıl kurulur?
 

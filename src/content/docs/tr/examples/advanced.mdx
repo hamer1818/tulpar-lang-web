@@ -44,33 +44,33 @@ SQLite kullanarak basit bir kullanıcı yönetim sistemi.
 
 ```tulpar
 // Veritabanı bağlantısı
-db_open("kullanicilar.db");
+int db = db_open("kullanicilar.db");
 
 // Tablo oluştur
-db_query("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, username TEXT, email TEXT)");
+db_execute(db, "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, username TEXT, email TEXT)");
 
-func kullaniciEkle(str ad, str eposta) {
-    str sorgu = "INSERT INTO users (username, email) VALUES ('" + ad + "', '" + eposta + "')";
-    db_query(sorgu);
+func kullaniciEkle(int db, str ad, str eposta) {
+    // ? yer tutucuları: değerler SQL'e asla metin olarak eklenmez
+    db_execute(db, "INSERT INTO users (username, email) VALUES (?, ?)", [ad, eposta]);
     print("Kullanıcı eklendi:", ad);
 }
 
-func kullanicilariListele() {
+func kullanicilariListele(int db) {
     print("--- Kullanıcı Listesi ---");
-    arrayJson sonuc = db_query("SELECT * FROM users");
+    json sonuc = db_query(db, "SELECT * FROM users");
 
-    for (int i = 0; i < length(sonuc); i++) {
+    for (int i = 0; i < len(sonuc); i++) {
         print(sonuc[i]["id"], "-", sonuc[i]["username"], "(", sonuc[i]["email"], ")");
     }
 }
 
 // Test verileri
-kullaniciEkle("user1", "user1@test.com");
-kullaniciEkle("user2", "user2@test.com");
+kullaniciEkle(db, "user1", "user1@test.com");
+kullaniciEkle(db, "user2", "user2@test.com");
 
-kullanicilariListele();
+kullanicilariListele(db);
 
-db_close();
+db_close(db);
 ```
 
 Daha üst seviye bir veri katmanı için [ORM](/tr/ecosystem/orm/) ve
@@ -85,7 +85,7 @@ Bir log dosyasını okuyup analiz eden örnek.
 write_file("app.log", "[INFO] Başlatıldı\n[ERROR] Bağlantı hatası\n[INFO] İşlem tamam\n[WARN] Düşük hafıza");
 
 str icerik = read_file("app.log");
-arrayStr satirlar = split(icerik, "\n");
+str[] satirlar = split(icerik, "\n");
 
 int hataSayisi = 0;
 int bilgiSayisi = 0;

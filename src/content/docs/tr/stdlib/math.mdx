@@ -3,6 +3,8 @@ title: Matematik Fonksiyonları
 description: Tulpar'daki matematiksel işlemler ve fonksiyonlar.
 ---
 
+Matematik fonksiyonları yerleşiktir — `import` gerekmez.
+
 ## Temel İşlemler
 
 | Fonksiyon | Açıklama | Örnek |
@@ -10,18 +12,21 @@ description: Tulpar'daki matematiksel işlemler ve fonksiyonlar.
 | `abs(x)` | Mutlak değer | `abs(-5) // 5` |
 | `pow(base, exp)` | Üs alma | `pow(2, 3) // 8` |
 | `sqrt(x)` | Karekök | `sqrt(16) // 4` |
-| `mod(a, b)` | Mod alma (kalan) | `mod(10, 3) // 1` |
+| `cbrt(x)` | Küpkök | `cbrt(27.0) // ≈ 3` |
+| `hypot(x, y)` | Hipotenüs | `hypot(3.0, 4.0) // 5` |
+| `mod(a, b)` | Tam sayı kalanı; işaret `a`'dan gelir | `mod(10, 3) // 1`, `mod(-7, 3) // -1` |
+| `fmod(x, y)` | Ondalıklı kalan | `fmod(7.5, 2.0) // 1.5` |
+| `min(a, b)` | İki değerden küçüğü | `min(3, 1) // 1` |
+| `max(a, b)` | İki değerden büyüğü | `max(3, 1) // 3` |
 
 ## Trigonometri
 
 | Fonksiyon | Açıklama |
 |-----------|-------------|
-| `sin(x)` | Sinüs (radyan) |
-| `cos(x)` | Kosinüs (radyan) |
-| `tan(x)` | Tanjant (radyan) |
-| `asin(x)` | Ark sinüs |
-| `acos(x)` | Ark kosinüs |
-| `atan(x)` | Ark tanjant |
+| `sin(x)`, `cos(x)`, `tan(x)` | Sinüs, kosinüs, tanjant (radyan) |
+| `asin(x)`, `acos(x)`, `atan(x)` | Ters trigonometrik fonksiyonlar |
+| `atan2(y, x)` | İki argümanlı ark tanjant |
+| `sinh(x)`, `cosh(x)`, `tanh(x)` | Hiperbolik fonksiyonlar |
 
 ## Yuvarlama
 
@@ -30,12 +35,23 @@ description: Tulpar'daki matematiksel işlemler ve fonksiyonlar.
 | `round(x)` | En yakın tam sayıya yuvarlar | `round(3.6) // 4` |
 | `floor(x)` | Aşağı yuvarlar | `floor(3.9) // 3` |
 | `ceil(x)` | Yukarı yuvarlar | `ceil(3.1) // 4` |
+| `trunc(x)` | Ondalık kısmı atar | `trunc(-3.7) // -3` |
 
-## Diğer
+## Logaritma ve Üstel
 
 | Fonksiyon | Açıklama |
 |-----------|-------------|
+| `exp(x)` | e üzeri x |
 | `log(x)` | Doğal logaritma |
 | `log10(x)` | 10 tabanında logaritma |
-| `exp(x)` | e üzeri x |
-| `random()` | 0.0 ile 1.0 arasında rastgele sayı |
+| `log2(x)` | 2 tabanında logaritma |
+
+## Rastgele
+
+| Fonksiyon | Açıklama |
+|-----------|-------------|
+| `random()` | `[0, 1)` aralığında rastgele ondalık sayı |
+| `randint(a, b)` | `[a, b]` aralığında rastgele tam sayı |
+
+`random` ve `randint` kriptografik olarak güvenli değildir; jeton ve tuz
+için `secure_token` kullanın ([Yerleşik Fonksiyonlar](/tr/stdlib/builtins/)).

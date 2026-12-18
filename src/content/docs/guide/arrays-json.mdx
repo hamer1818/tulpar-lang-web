@@ -1,76 +1,117 @@
 ---
 title: Arrays & JSON
-description: Learn about arrays and JSON support in Tulpar.
+description: Typed and mixed arrays, JSON objects, access, iteration and serialization in Tulpar.
 ---
 
 ## Arrays
 
-Tulpar supports both mixed-type arrays and type-safe arrays.
+Tulpar has typed arrays (`int[]`, `float[]`, `str[]`, `bool[]`) and
+mixed arrays (`var` or `json`).
 
 ```tulpar
-// Type-safe arrays
-arrayInt numbers = [1, 2, 3, 4, 5];
-arrayStr names = ["Ada", "Linus", "Grace"];
+int[] numbers = [1, 2, 3, 4, 5];
+str[] names = ["Ada", "Linus", "Grace"];
+var mixed = [1, "two", 3.0];
 
-// Mixed-type arrays
-array mixed = [1, "two", 3.0];
-
-// Array operations
-int len = length(numbers);
 push(numbers, 6);
-int last = pop(numbers);
+int last = pop(numbers);              // 6
+print(len(numbers), last);            // 5 6
+
+print(numbers[0], numbers[len(numbers) - 1]);   // 1 5
+print(contains(names, "Ada"));        // true
+print(indexOf(names, "Grace"));       // 2
+print(join(", ", names));             // Ada, Linus, Grace
+print(range(3));                      // [0, 1, 2]
+
+for (n in names) { print(n); }
 ```
+
+| Builtin | Does |
+|---------|------|
+| `len(a)` / `length(a)` | Number of elements |
+| `push(a, v)` / `pop(a)` | Append / remove and return the last element |
+| `remove_at(a, i)` | Remove and return the element at `i` |
+| `at(a, i, default)` | Element at `i`, or `default` when out of range |
+| `contains(a, v)` / `indexOf(a, v)` | Membership / first index (`-1` if absent) |
+| `join(sep, a)` | Join elements into a string |
+| `range(n)` | `[0, 1, …, n-1]` |
+
+Indexing outside the array (including negative indices) throws
+`Array index out of bounds`.
+
+The older type names `arrayInt`, `arrayFloat`, `arrayStr`, `arrayBool` and
+`arrayJson` still work and mean the same as `int[]`, `float[]`, `str[]`,
+`bool[]` and `json`.
 
 ## JSON Objects
 
-Tulpar has first-class support for JSON objects.
+`json` holds objects, arrays or any mix of the two.
 
 ```tulpar
-// JSON objects
-arrayJson user = {
-    "name": "Hamza",
-    "age": 25,
-    "email": "hamza@example.com"
+json user = {
+    "name": "Ada",
+    "age": 36,
+    "email": "ada@example.com"
 };
 
-// Nested objects
-arrayJson company = {
+json company = {
     "name": "Tech Corp",
     "ceo": {
-        "name": "Hamza",
-        "contact": {
-            "email": "hamza@techcorp.com"
-        }
+        "name": "Ada",
+        "contact": { "email": "ada@techcorp.com" }
     }
 };
+
+user["city"] = "London";                       // add or replace a key
+print(len(user));                               // 4
+print(keys(user));                              // ["name", "age", "email", "city"]
 ```
 
-### Accessing Data
+### Accessing data
 
-You can access data using bracket notation or dot notation.
+Use brackets or dots, and chain them freely:
 
 ```tulpar
-// Bracket notation
-str name = user["name"];
+json company = {"ceo": {"contact": {"email": "ada@techcorp.com"}}};
 
-// Chained access
-str email = company["ceo"]["contact"]["email"];
+print(company["ceo"]["contact"]["email"]);       // ada@techcorp.com
+company.ceo.contact.email = "new@techcorp.com";
+print(company.ceo.contact.email);                // new@techcorp.com
 
-// Dot notation
-print(user.name);
-company.ceo.contact.email = "new@email.com";
+json user = {"name": "Ada"};
+print(json_get(user, "nick", "none"));           // none
+for (k in keys(user)) { print(k, user[k]); }    // name Ada
 ```
 
-### JSON Serialization
+A key that is missing reads as `0`. When "absent" and `0` must be told
+apart, use `json_get(obj, key, default)` with a default the real data
+never holds.
 
-Tulpar provides built-in functions for JSON serialization and deserialization.
+### Sharing
+
+Arrays and `json` values are **shared**, not copied, when you assign
+them to another local, pass them to a function or return them:
 
 ```tulpar
-arrayJson user = { "name": "Ada", "age": 25, "skills": ["C", "Go"] };
-
-// Convert to string
-str js = toJson(user);
-
-// Parse from string
-arrayJson back = fromJson(js);
+int[] a = [1, 2];
+int[] b = a;
+push(b, 3);
+print(a);   // [1, 2, 3]
 ```
+
+Assigning to a **global** variable stores a deep copy — see
+[Copy or share?](/guide/memory/#copy-or-share).
+
+### Serialization
+
+```tulpar
+json user = { "name": "Ada", "age": 36, "skills": ["C", "Go"] };
+
+str js = toJson(user);        // {"name":"Ada","age":36,"skills":["C","Go"]}
+json back = fromJson(js);
+print(back["skills"][1]);     // Go
+```
+
+`fromJson` is lenient: text it cannot parse at all gives an empty object
+`{}`, and a truncated document gives what could be read (`"[1,"` → `[1]`).
+Check the shape of untrusted input before relying on it.

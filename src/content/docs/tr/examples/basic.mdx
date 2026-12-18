@@ -22,14 +22,12 @@ print("Çarpım:", a * b);
 print("Bölüm:", a / b);`}
 />
 
-> Not: Web Playground şu anda `inputInt` gibi etkileşimli giriş fonksiyonlarını desteklemiyor.  
+> Not: Web Playground şu anda `input_int` gibi etkileşimli giriş fonksiyonlarını desteklemiyor.  
 > Tam etkileşimli sürümü denemek için bu örneği Tulpar CLI ile çalıştırabilirsiniz.
 
 ## Fibonacci Dizisi
 
-<TulparPlayground
-	title="Fibonacci Dizisi"
-	code={String.raw`func fibonacci(int n) {
+export const example1 = String.raw`func fibonacci(int n) {
     if (n <= 1) {
         return n;
     }
@@ -39,14 +37,16 @@ print("Bölüm:", a / b);`}
 print("Fibonacci dizisi:");
 for (int i = 0; i < 10; i++) {
     print("F(" + toString(i) + ") =", fibonacci(i));
-}`}
+}`;
+
+<TulparPlayground
+	title="Fibonacci Dizisi"
+	code={example1}
 />
 
 ## JSON Veri İşleme
 
-<TulparPlayground
-	title="JSON Veri İşleme"
-	code={String.raw`arrayJson kullanicilar = {
+export const example2 = String.raw`json kullanicilar = {
     "data": [
         {"isim": "Ali", "yas": 25, "rol": "Geliştirici"},
         {"isim": "Veli", "yas": 30, "rol": "Tasarımcı"},
@@ -56,20 +56,22 @@ for (int i = 0; i < 10; i++) {
 
 // Kullanıcı verilerini işle
 for (int i = 0; i < length(kullanicilar["data"]); i++) {
-    arrayJson kullanici = kullanicilar["data"][i];
+    json kullanici = kullanicilar["data"][i];
     str isim = kullanici["isim"];
     int yas = kullanici["yas"];
     str rol = kullanici["rol"];
     
     print(isim, "-", yas, "yaşında -", rol);
-}`}
+}`;
+
+<TulparPlayground
+	title="JSON Veri İşleme"
+	code={example2}
 />
 
 ## Metin İşleme
 
-<TulparPlayground
-	title="Metin İşleme"
-	code={String.raw`str eposta = "  HAMZA@EXAMPLE.COM  ";
+export const example3 = String.raw`str eposta = "  HAMZA@EXAMPLE.COM  ";
 
 // E-postayı temizle ve ayrıştır
 str temiz = lower(trim(eposta));
@@ -84,7 +86,11 @@ if (length(parcalar) >= 2) {
     print("Geçerli:", contains(alan_adi, "."));
 } else {
     print("Geçersiz e-posta:", temiz);
-}`}
+}`;
+
+<TulparPlayground
+	title="Metin İşleme"
+	code={example3}
 />
 
 ## Matematiksel Hesaplama

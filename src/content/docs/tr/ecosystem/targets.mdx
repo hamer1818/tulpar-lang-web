@@ -1,0 +1,164 @@
+---
+title: Derleme Hedefleri (Web ve Android)
+description: Tek bir Tulpar programını masaüstü, tarayıcı (WebAssembly) ya da Android (APK / AAB) için derleyin; derlemeyi tulpar.toml'da bir kez tarif edin.
+---
+
+Aynı Tulpar programı üç tür hedefe derlenir. Dil ve standart kitaplık
+hepsinde aynı davranır; yalnızca araç zinciri ve paketleme değişir.
+
+| Hedef | Komut | Çıktı |
+|-------|-------|-------|
+| Masaüstü (varsayılan) | `tulpar build app.tpr app` | Native çalıştırılabilir dosya |
+| Web | `tulpar build --target=web app.tpr cikti/app` | `app.html` + `app.js` + `app.wasm` |
+| Android | `tulpar build --apk app.tpr app` | İmzalı `app.apk` |
+| Android (Play Store) | `tulpar build --aab app.tpr app` | İmzalı `app.aab` |
+
+## Masaüstü
+
+```bash
+tulpar app.tpr                 # derle + çalıştır
+tulpar build app.tpr uygulamam # bağımsız native ikili
+```
+
+Her masaüstü platformunun gerektirdiği araç zinciri için
+[Kurulum](/tr/intro/installation/) sayfasına bakın.
+
+## Web (WebAssembly)
+
+```bash
+tulpar build --target=web app.tpr cikti/app
+# → cikti/app.html + cikti/app.js + cikti/app.wasm
+```
+
+- Sayfa düz bir konsoldur: `print` çıktısı bir `<pre>` bloğunda görünür.
+  Grafik isteyen bir program onu bir
+  [yerel eklenti](/tr/ecosystem/native-extensions/) üzerinden getirir.
+- Çıktı adı bir *taban*dır: `.html` / `.js` / `.wasm` eklenir
+  (`cikti/app` ile `cikti/app.html` aynıdır). Çıktı dizini gerekirse
+  oluşturulur.
+- Dosyaları `file://` ile değil, HTTP üzerinden sunun.
+- `async` / `await` tarayıcıda çalışır.
+- `TULPAR_WEB_ASSETS=dizin` bir dizini programın sanal dosya sistemine
+  aynı göreli yolda gömer; `read_file("dizin/veri.json")` tarayıcıda da
+  çalışır.
+
+**Araç zinciri:** web hedefi Emscripten'in `em++`'ı ile (önce `emsdk`'yı
+etkinleştirin) web çalışma zamanı arşivi `libtulpar_runtime_web.a`'ya
+karşı bağlanır. Bu arşiv sürüm indirmelerinde yoktur: bir kaynak kod
+kopyasında `wasm/build_runtime_web.sh` ile derleyin, sonra `tulpar`'ı o
+kopyadan çalıştırın ya da `TULPAR_WEB_LIB_DIR`'i onun `wasm/dist`
+dizinine yöneltin.
+
+## Android
+
+```bash
+tulpar build --target=android app.tpr cikti   # hazırlık dizini (arm64-v8a + x86_64)
+tulpar build --apk app.tpr app                # → app.apk, imzalı
+tulpar build --aab app.tpr app                # → Play Console için app.aab
+```
+
+Derleyici tek bir derlenmiş modülden bir cihaz (`arm64-v8a`) ve bir
+emülatör (`x86_64`) kitaplığı üretir ve bunları bir NativeActivity
+uygulaması olarak paketler.
+
+**Gerekenler:**
+
+- **Android kiti** — bir kez `tulpar update --android` ile kurun (sonraki
+  her `tulpar update` onu da yeniler).
+- **Android NDK r27 ya da daha yenisi** — `TULPAR_ANDROID_NDK`,
+  `ANDROID_HOME` / `ANDROID_SDK_ROOT` ya da Android Studio'nun varsayılan
+  konumu üzerinden bulunur.
+- **Android SDK build tools** (`aapt2`, `zipalign`, `apksigner`) ve bir
+  Java çalışma zamanı — kendiliğinden bulunmazsa SDK'yı
+  `TULPAR_ANDROID_SDK` gösterir. `--aab` ayrıca
+  [bundletool](https://github.com/google/bundletool/releases) ister.
+
+### İmzalama
+
+Yapılandırma yoksa APK standart hata ayıklama anahtarıyla imzalanır
+(`~/.android/debug.keystore`, yoksa oluşturulur) — `adb install` için
+yeterli, Play Store için değil. Sürüm imzası için şunları ayarlayın:
+
+```bash
+export TULPAR_ANDROID_KEYSTORE=release.keystore
+export TULPAR_ANDROID_KEY_ALIAS=uygulamam
+export TULPAR_ANDROID_KS_PASS=...      # keystore parolası
+```
+
+Keystore'u bir kez
+`keytool -genkeypair -keystore release.keystore -alias uygulamam -keyalg RSA -keysize 2048 -validity 10000`
+ile oluşturun ve güvenle saklayın: yayınlanmış bir uygulamanın her
+güncellemesi aynı anahtarla imzalanmalıdır.
+
+### Varlıklar (assets)
+
+`tulpar.toml`'daki `[android] assets = "assets"` (ya da
+`TULPAR_ANDROID_ASSETS=assets`) bir dizini uygulamaya aynı göreli yolda
+paketler.
+
+## `tulpar.toml` ile derleme
+
+Hedefi bir kez tarif edin ve yalın `tulpar build` çalıştırın:
+
+```toml
+name = "uygulamam"
+version = "1.0.0"
+
+[android]
+package = "dev.ornek.uygulamam"
+name = "Uygulamam"
+icon = "icon.png"
+orientation = "portrait"
+version_code = "1"
+version_name = "1.0"
+
+[build]
+target = "apk"                 # desktop | web | android | apk | aab
+entry  = "app.tpr"
+output = "uygulamam"
+```
+
+```bash
+tulpar build          # [build]'i okur → uygulamam.apk
+```
+
+Komut satırı bayrakları yine önceliklidir (`tulpar build --target=web
+app.tpr` manifesti ezer); dosya bir kilit değil, varsayılandır.
+Manifestin tanımadığı bir anahtar uyarı olarak bildirilir ve yok sayılır;
+dosyanın geri kalanı yine uygulanır.
+
+### `[android]` anahtarları
+
+| Anahtar | Anlamı | Varsayılan |
+|---------|--------|------------|
+| `package` | Uygulama kimliği, ör. `dev.ornek.uygulamam` | çıktı adından türetilir |
+| `name` | Simgenin altındaki etiket | çıktı adı |
+| `icon` | Başlatıcı simgesi olarak kullanılan PNG | Android varsayılanı |
+| `orientation` | `landscape`, `portrait` ya da `sensor` | `landscape` |
+| `version_code` / `version_name` | Mağaza sürümü (tamsayı) / kullanıcıya görünen sürüm | `1` / `1.0` |
+| `target_sdk` | Hedef API düzeyi | `36` (Google Play'in istediği) |
+| `assets` | Uygulamaya paketlenen dizin | — |
+| `splash_color` | Açılış sırasındaki arka plan rengi | `#10121A` |
+| `cutout` | Ekran çentiği kipi: `short_edges`, `default` ya da `never` | `default` |
+| `internet` | `INTERNET` izni | `true` |
+| `lan` | Yerel ağ çoklu yayın izni (`internet` gerekir) | `false` |
+| `bildirim` | Bildirim izni (Android 13+) | `false` |
+| `url_scheme` | Uygulamayı açan derin bağlantı şeması, ör. `uygulamam` | — |
+
+Her birinin dosyayı ezen bir ortam değişkeni de vardır, ör.
+`TULPAR_ANDROID_VERSION_CODE`, `TULPAR_ANDROID_TARGET_SDK`,
+`TULPAR_ANDROID_INTERNET=0`. Geçersiz bir değer (sayı olmayan
+`version_code`, 26'dan küçük `target_sdk`, hatalı `url_scheme`) sessizce
+varsayılana düşmek yerine derlemeyi durdurur.
+
+`TULPAR_ANDROID_DEBUGGABLE=1` uygulamayı hata ayıklanabilir işaretler —
+Google Play böyle bir derlemeyi reddeder.
+
+## Yayınlama
+
+- **Web:** `.html` / `.js` / `.wasm` (gömülü varlık varsa `.data`)
+  dosyalarını herhangi bir statik sunucuya kopyalayın ve HTTP üzerinden
+  sunun.
+- **Android:** imzalı `.apk` doğrudan kurulur (`adb install -r app.apk`);
+  Google Play Console'a yüklenen `.aab`'dir. Her sürümde `version_code`'u
+  artırın.

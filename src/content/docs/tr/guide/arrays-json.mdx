@@ -1,76 +1,117 @@
 ---
 title: Diziler ve JSON
-description: Tulpar'daki diziler ve JSON desteği hakkında bilgi edinin.
+description: Tulpar'da tipli ve karışık diziler, JSON nesneleri, erişim, gezinme ve serileştirme.
 ---
 
 ## Diziler
 
-Tulpar hem karışık tipli dizileri hem de tip güvenli dizileri destekler.
+Tulpar'da tipli diziler (`int[]`, `float[]`, `str[]`, `bool[]`) ve
+karışık diziler (`var` ya da `json`) vardır.
 
 ```tulpar
-// Tip güvenli diziler
-arrayInt sayilar = [1, 2, 3, 4, 5];
-arrayStr isimler = ["Ali", "Veli", "Ayşe"];
+int[] sayilar = [1, 2, 3, 4, 5];
+str[] isimler = ["Ali", "Veli", "Ayse"];
+var karisik = [1, "iki", 3.0];
 
-// Karışık tipli diziler
-array karisik = [1, "iki", 3.0];
-
-// Dizi işlemleri
-int uzunluk = length(sayilar);
 push(sayilar, 6);
-int son = pop(sayilar);
+int son = pop(sayilar);               // 6
+print(len(sayilar), son);             // 5 6
+
+print(sayilar[0], sayilar[len(sayilar) - 1]);   // 1 5
+print(contains(isimler, "Ali"));      // true
+print(indexOf(isimler, "Ayse"));      // 2
+print(join(", ", isimler));           // Ali, Veli, Ayse
+print(range(3));                      // [0, 1, 2]
+
+for (ad in isimler) { print(ad); }
 ```
+
+| Yerleşik | Ne yapar |
+|----------|----------|
+| `len(a)` / `length(a)` | Eleman sayısı |
+| `push(a, v)` / `pop(a)` | Sona ekler / son elemanı çıkarıp döndürür |
+| `remove_at(a, i)` | `i`'deki elemanı çıkarıp döndürür |
+| `at(a, i, varsayilan)` | `i`'deki eleman; aralık dışındaysa `varsayilan` |
+| `contains(a, v)` / `indexOf(a, v)` | Üyelik / ilk indeks (yoksa `-1`) |
+| `join(ayirici, a)` | Elemanları bir dizgide birleştirir |
+| `range(n)` | `[0, 1, …, n-1]` |
+
+Dizi dışına (negatif indeksler dahil) erişim `Array index out of bounds`
+fırlatır.
+
+Eski tip adları `arrayInt`, `arrayFloat`, `arrayStr`, `arrayBool` ve
+`arrayJson` hâlâ çalışır; `int[]`, `float[]`, `str[]`, `bool[]` ve `json`
+ile aynı anlama gelir.
 
 ## JSON Nesneleri
 
-Tulpar, JSON nesneleri için birinci sınıf desteğe sahiptir.
+`json` nesneleri, dizileri ya da ikisinin karışımını tutar.
 
 ```tulpar
-// JSON nesneleri
-arrayJson kullanici = {
-    "isim": "Hamza",
+json kullanici = {
+    "isim": "Ali",
     "yas": 25,
-    "eposta": "hamza@example.com"
+    "eposta": "ali@example.com"
 };
 
-// İç içe nesneler
-arrayJson sirket = {
-    "isim": "Teknoloji A.Ş.",
+json sirket = {
+    "isim": "Tekno AŞ",
     "ceo": {
-        "isim": "Hamza",
-        "iletisim": {
-            "eposta": "hamza@sirket.com"
-        }
+        "isim": "Ayse",
+        "iletisim": { "eposta": "ayse@tekno.com" }
     }
 };
+
+kullanici["sehir"] = "Ankara";                  // anahtar ekle ya da değiştir
+print(len(kullanici));                          // 4
+print(keys(kullanici));                         // ["isim", "yas", "eposta", "sehir"]
 ```
 
-### Veriye Erişim
+### Verilere erişim
 
-Verilere köşeli parantez veya nokta notasyonu ile erişebilirsiniz.
+Köşeli parantez ya da nokta kullanın, serbestçe zincirleyin:
 
 ```tulpar
-// Köşeli parantez notasyonu
-str isim = kullanici["isim"];
+json sirket = {"ceo": {"iletisim": {"eposta": "ayse@tekno.com"}}};
 
-// Zincirleme erişim
-str eposta = sirket["ceo"]["iletisim"]["eposta"];
+print(sirket["ceo"]["iletisim"]["eposta"]);      // ayse@tekno.com
+sirket.ceo.iletisim.eposta = "yeni@tekno.com";
+print(sirket.ceo.iletisim.eposta);               // yeni@tekno.com
 
-// Nokta notasyonu
-print(kullanici.isim);
-sirket.ceo.iletisim.eposta = "yeni@eposta.com";
+json kullanici = {"isim": "Ali"};
+print(json_get(kullanici, "lakap", "yok"));      // yok
+for (k in keys(kullanici)) { print(k, kullanici[k]); }   // isim Ali
 ```
 
-### JSON Serileştirme
+Olmayan bir anahtar `0` olarak okunur. "Yok" ile `0`'ı ayırmanız
+gerektiğinde gerçek verinin hiç almadığı bir varsayılanla
+`json_get(nesne, anahtar, varsayilan)` kullanın.
 
-Tulpar, JSON serileştirme ve ters serileştirme için yerleşik fonksiyonlar sağlar.
+### Paylaşım
+
+Diziler ve `json` değerleri başka bir yerele atandığında, fonksiyona
+verildiğinde ya da döndürüldüğünde kopyalanmaz, **paylaşılır**:
 
 ```tulpar
-arrayJson kullanici = { "isim": "Ali", "yas": 25, "yetenekler": ["C", "Go"] };
-
-// Metne dönüştür
-str js = toJson(kullanici);
-
-// Metinden ayrıştır
-arrayJson geri = fromJson(js);
+int[] a = [1, 2];
+int[] b = a;
+push(b, 3);
+print(a);   // [1, 2, 3]
 ```
+
+Bir **global** değişkene atama derin kopya saklar — bkz.
+[Kopya mı, paylaşım mı?](/tr/guide/memory/#kopya-mı-paylaşım-mı).
+
+### Serileştirme
+
+```tulpar
+json kullanici = { "isim": "Ali", "yas": 25, "yetenekler": ["C", "Go"] };
+
+str js = toJson(kullanici);   // {"isim":"Ali","yas":25,"yetenekler":["C","Go"]}
+json geri = fromJson(js);
+print(geri["yetenekler"][1]); // Go
+```
+
+`fromJson` hoşgörülüdür: hiç ayrıştıramadığı metin boş nesne `{}` verir,
+yarım kalmış bir belge okunabilen kısmı verir (`"[1,"` → `[1]`). Güvenilmeyen
+girdinin şeklini kullanmadan önce denetleyin.

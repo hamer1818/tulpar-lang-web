@@ -15,12 +15,18 @@ Tulpar aşağıdaki veri tiplerini destekler:
 | `float` | Ondalıklı sayılar | `float pi = 3.14;` |
 | `str` | UTF-8 metinler | `str isim = "Hamza";` |
 | `bool` | Mantıksal değerler | `bool bayrak = true;` |
-| `array` | Karışık tipli diziler | `array karisik = [1, "metin", 3.14];` |
-| `arrayInt` | Tip güvenli tam sayı dizileri | `arrayInt sayilar = [1, 2, 3];` |
-| `arrayFloat` | Tip güvenli ondalıklı sayı dizileri | `arrayFloat degerler = [1.5, 2.5];` |
-| `arrayStr` | Tip güvenli metin dizileri | `arrayStr isimler = ["Ali", "Veli"];` |
-| `arrayBool` | Tip güvenli mantıksal diziler | `arrayBool bayraklar = [true, false];` |
-| `arrayJson` | JSON benzeri nesneler | `arrayJson nesne = {"anahtar": "değer"};` |
+| `int[]` | Tipli tam sayı dizisi | `int[] sayilar = [1, 2, 3];` |
+| `float[]` | Tipli ondalıklı sayı dizisi | `float[] degerler = [1.5, 2.5];` |
+| `str[]` | Tipli metin dizisi | `str[] isimler = ["Ali", "Veli"];` |
+| `bool[]` | Tipli mantıksal dizi | `bool[] bayraklar = [true, false];` |
+| `array` | Karışık tipli dizi | `array karisik = [1, "metin", 3.14];` |
+| `json` | Dinamik değer: nesne, dizi ya da skaler | `json nesne = {"anahtar": "değer"};` |
+| `var` / `let` | Tipi ilk değerden çıkarılır | `var n = 7;` |
+
+Eski yazımlar `arrayInt`, `arrayFloat`, `arrayStr`, `arrayBool` ve
+`arrayJson` hâlâ kabul edilir. Struct, enum, tuple ve jeneriklerin kendi
+sayfaları var: [Yapılar ve Yöntemler](/tr/guide/structs/) ve
+[Enum, Tuple ve Jenerikler](/tr/guide/enums-generics/).
 
 ## Değişkenler ve Sabitler
 
@@ -43,17 +49,27 @@ x++;      // x = 31
 x--;      // x = 30`}
 />
 
+`const` ile tanımlanan bir ad yeniden atanamaz — derleyici bunu reddeder:
+
+```tulpar
+const SINIR = 100;
+const str SELAM = "merhaba";
+print(SINIR, SELAM);
+```
+
 ## Sayı Literalleri
 
-Tam sayılar dört tabanda yazılabilir. Alt çizgi kullanılamaz —
+Tam sayılar üç tabanda yazılabilir. Alt çizgi kullanılamaz —
 büyük sayıları yorumla okunaklı tutun.
 
 | Form | Örnek | Ondalık değer |
 |------|-------|---------------|
 | Ondalık | `255` | 255 |
 | Onaltılık | `0xFF` | 255 |
-| Sekizlik | `0o755` | 493 |
 | İkilik | `0b1010` | 10 |
+
+Sekizlik literal yoktur: `0o755` sözdizimi hatasıdır, baştaki sıfır da
+sayıyı ondalık bırakır (`0755` = 755).
 
 Ondalıklı sayılar standart C tarzı formları kabul eder:
 
@@ -68,7 +84,7 @@ float buyuk   = 6.02e23;
 
 ## String'ler & interpolation
 
-String'ler UTF-8'dir ve `+` ile birleşir. `+`'nın bir tarafı string ise,
+String'ler değişmez UTF-8'dir ve `+` ile birleşir. `+`'nın bir tarafı string ise,
 diğer operand otomatik olarak metin formuna çevrilir — `"adet: " + 5`,
 `"adet: 5"` olur, `toString()` gerekmez.
 
@@ -106,35 +122,74 @@ sürece soldan sağa birleşir.
 
 | Seviye | Operatörler | Birleşme |
 |--------|-------------|----------|
-| 1 (en düşük) | `=` `+=` `-=` `*=` `/=` | sağ |
-| 2 | `\|\|` | sol |
-| 3 | `&&` | sol |
-| 4 | `==` `!=` | sol |
-| 5 | `<` `>` `<=` `>=` | sol |
-| 6 | `+` `-` (ikili) | sol |
-| 7 | `*` `/` `%` | sol |
-| 8 | `-` (tekli), `!` | sağ |
-| 9 (en yüksek) | `++` `--` (postfix), `()` çağrı, `[]` indeks, `.` üye | sol |
+| 1 (en düşük) | `=` `+=` `-=` `*=` `/=` `%=` `<<=` `>>=` `&=` `\|=` `^=` | sağ |
+| 2 | `k ? a : b` (üçlü) | sağ |
+| 3 | `\|\|` | sol |
+| 4 | `&&` | sol |
+| 5 | `\|` | sol |
+| 6 | `^` | sol |
+| 7 | `&` | sol |
+| 8 | `==` `!=` | sol |
+| 9 | `<` `>` `<=` `>=` | sol |
+| 10 | `<<` `>>` | sol |
+| 11 | `+` `-` (ikili) | sol |
+| 12 | `*` `/` `%` | sol |
+| 13 | `-` (tekli), `!`, `~` | sağ |
+| 14 (en yüksek) | `++` `--` (postfix), `()` çağrı, `[]` indeks, `.` üye | sol |
+
+`&&` ve `||` kısa devre yapar. Kaydırma işleçleri toplamadan **gevşek**
+bağlanır: `1 << 2 + 1`, `1 << 3` demektir. `x++` eski değeri veren bir
+ifadedir. Tam sayı bölmesi `int / int` sıfıra doğru keser.
+
+```tulpar
+int a = 6;
+print(a > 3 ? "buyuk" : "kucuk"); // buyuk
+print(a & 3, a | 1, a ^ 2, ~a);   // 2 7 4 -7
+print(a << 2, a >> 1);            // 24 3
+print(1 << 2 + 1);                // 8
+print(7 / 2, 7 % 3);              // 3 1
+```
 
 Şüpheniz varsa parantez kullanın — birden fazla seviyedeki öncelik
 kurallarına güvenmekten daha iyi okunur:
 
 ```tulpar
+int a = 1; int b = 2; int c = 3;
 // Her ikisi de derlenir, ama parantezli form daha nettir.
-int skor = a + b * c;        // = a + (b * c)
-int skor = a + (b * c);
+int skor1 = a + b * c;        // = a + (b * c)
+int skor2 = a + (b * c);
 ```
+
+## Türkçe anahtar kelimeler
+
+Her anahtar kelimenin Türkçe eşleri vardır; bir program baştan sona
+Türkçe yazılabilir. İki yazım da ayrılmıştır — ikisi de değişken adı
+olarak kullanılamaz.
+
+```tulpar
+değişken sayac = 0;
+iken (sayac < 3) { sayac++; }
+eğer (sayac == 3) { print("tamam"); } yoksa { print("hata"); }
+
+fonksiyon kare(int n): int { döndür n * n; }
+print(kare(4));   // 16
+```
+
+Tam tablo [Dil Referansı](/tr/reference/language/#anahtar-kelimeler)
+sayfasında.
 
 ## Yorum Satırları
 
 Tulpar tek satırlı ve çok satırlı yorumları destekler:
 
-<TulparPlayground
-	title="Yorum Satırları"
-	code={String.raw`// Tek satırlı yorum
+export const example1 = String.raw`// Tek satırlı yorum
 
 /*
  Çok satırlı
  blok yorum
-*/`}
+*/`;
+
+<TulparPlayground
+	title="Yorum Satırları"
+	code={example1}
 />

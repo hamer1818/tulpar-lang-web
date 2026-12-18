@@ -1,13 +1,13 @@
 ---
 title: Eşzamanlılık (Thread'ler & Mutex'ler)
-description: thread_create ile işi paralel yürütün, mutex_lock / mutex_unlock ile paylaşılan durumu koruyun.
+description: thread_create / thread_join ile işi paralel yürütün; paylaşılan durumu mutex, atomik işlemler ve @thread_local ile koruyun.
 ---
 
 import TulparPlayground from '../../../../components/TulparPlayground.astro';
 
-Tulpar OS thread'lerini doğrudan üç yerleşik fonksiyon üzerinden
-sunar: `thread_create`, `mutex_create` ve `mutex_lock` /
-`mutex_unlock` çifti. Bunlar gerçek OS thread'leridir — her
+Tulpar OS thread'lerini doğrudan sunar: `thread_create` /
+`thread_join` / `thread_detach`, mutex'ler, atomik tamsayı işlemleri ve
+`@thread_local` globaller. Bunlar gerçek OS thread'leridir — her
 `thread_create` çağrısı bir tane başlatır, dolayısıyla kilitlerle iş
 birliği sizin sorumluluğunuzdadır. *Kooperatif*, tek-thread'li
 eşzamanlılık (bloklamayan timer ve HTTP) için bunun yerine
@@ -19,27 +19,45 @@ yerel kuruluma ihtiyaç duyar — bir `.tpr` dosyasına kopyalayıp
 `tulpar dosya.tpr` ile çalıştırın.
 :::
 
-## Thread başlatma
+## Thread başlatma ve bekleme
 
-`thread_create(handler_adi, arg)` ilk argümanın adıyla belirtilen
-fonksiyonu çağıran yeni bir thread başlatır ve ikinci argümanı tek bir
-değer olarak ona iletir. Dönüş bir thread id'sidir (`int`); join
-etmeyecekseniz `thread_detach(id)` ile eşleştirin.
+`thread_create(isci, arg)` `isci(arg)`'ı çağıran yeni bir thread başlatır
+ve bir thread id'si (`int`) döndürür. `thread_join(id)` onu bekler ve
+işçinin dönüş değerini verir. Hiç join etmeyeceğiniz bir thread'i
+`thread_detach(id)` ile bırakın.
 
 ```tulpar
-func isci(arg) {
-    print("Isçi çalışıyor, arg =", arg);
-}
+func kare(n) { return n * n; }
 
-int t = thread_create("isci", 42);
-thread_detach(t);
+int t = thread_create(kare, 12);
+print(thread_join(t));   // 144
 ```
 
-Handler ilk çalıştığında **ada** (string) göre aranır ve önbelleğe
-alınır, dolayısıyla AOT pipeline'ının dışa aktardığı bir üst seviye
-fonksiyon olmalıdır (her `func` tanımı için varsayılan).
+İşçi doğrudan adıyla (`kare`) ya da string olarak (`"kare"`) verilebilir.
+Üst düzey bir fonksiyon olmalıdır; hiçbir fonksiyona uymayan ad derleme
+hatasıdır.
+
+**Argüman ve sonuç kopyadır.** Argüman yeni thread'e derin kopyalanır,
+sonuç da kopya olarak döner; işçi çağıranın yerel verisi üzerinde asla
+yarışmaz:
+
+```tulpar
+json ayar = {"ad": "w", "n": 3};
+func kullan(json c): int { c["n"] = 99; return c["n"]; }
+
+print(thread_join(thread_create(kullan, ayar)), ayar["n"]);   // 99 3
+```
+
+Her thread'in kendi bellek arenası vardır. İşçinin global'lere yazdığı
+değerler kopyalanır ve thread bittikten sonra da geçerli kalır — bkz.
+[Bellek](/tr/guide/memory/).
 
 ## Paylaşılan durumu koruma
+
+Paylaşılan değişken bir global'e eşzamansız erişim **tanımsızdır**:
+artırmalar kaybolur ve bir thread'deki yazma başka bir thread'deki
+döngüye hiç görünmeyebilir. Tip denetimi bu konuda uyarır. Mutex ya da
+atomik kullanın.
 
 Birden fazla thread'in mutasyona uğrattığı bir sayaç klasik yarış
 durumudur. Oku-değiştir-yaz bölgesini `mutex_lock` / `mutex_unlock`
@@ -49,19 +67,72 @@ ile sarın:
 int sayac = 0;
 int mu = mutex_create();
 
-func arttir(arg) {
+func arttir(int arg): int {
     mutex_lock(mu);
     sayac = sayac + 1;
     mutex_unlock(mu);
+    return arg;
 }
 
-for (int i = 0; i < 100; i++) {
-    int t = thread_create("arttir", i);
-    thread_detach(t);
+int[] idler = [];
+for (int i = 0; i < 8; i++) { push(idler, thread_create(arttir, i)); }
+for (t in idler) { thread_join(t); }
+
+print("sayac =", sayac);   // sayac = 8
+```
+
+Artık gerekmeyen bir mutex'i `mutex_destroy(mu)` bırakır.
+
+### Atomik işlemler
+
+Tek bir paylaşılan tamsayı için `atomic_*` yerleşikleri kilitsizdir.
+Her biri global değişkenin kendisini alır ve **eski** değeri döndürür
+(`atomic_cas` yazıp yazmadığını döndürür):
+
+```tulpar
+int vurus = 0;
+
+func say(int k): int {
+    for (int i = 0; i < 10000; i++) { atomic_add(vurus, 1); }
+    return 0;
 }
 
-sleep(100);   // thread'lerin bitmesi için biraz zaman ver
-print("sayac =", sayac);
+int a = thread_create(say, 0);
+int b = thread_create(say, 0);
+thread_join(a);
+thread_join(b);
+print(atomic_load(vurus));      // 20000
+```
+
+| Yerleşik | Ne yapar |
+|----------|----------|
+| `atomic_load(g)` | Okur |
+| `atomic_store(g, v)` | Yazar |
+| `atomic_add(g, d)` / `atomic_sub(g, d)` | Ekler / çıkarır, eski değeri döndürür |
+| `atomic_xchg(g, v)` | Değiştirir, eski değeri döndürür |
+| `atomic_cas(g, beklenen, yeni)` | `g == beklenen` ise `yeni`'yi yazar; yazdıysa `true` |
+
+Hepsi son argüman olarak isteğe bağlı bir bellek sırası alır:
+`"relaxed"`, `"acquire"`, `"release"`, `"acq_rel"` ya da `"seq_cst"`
+(varsayılan). Bir bayrağı bekleyen döngü onu
+`atomic_store(bayrak, 1, "release")` karşısında
+`atomic_load(bayrak, "acquire")` ile okumalıdır — düz `while (bayrak == 0)`
+yazmayı hiç görmeyebilir.
+
+### `@thread_local`
+
+Bir global'in önüne yazılan `@thread_local` her thread'e kendi kopyasını
+verir; kilit gerekmez:
+
+```tulpar
+@thread_local int karalama = 0;
+
+func calis(int n): int {
+    karalama = karalama + n;   // yalnız bu thread'in kopyası
+    return karalama;
+}
+
+print(thread_join(thread_create(calis, 1)), thread_join(thread_create(calis, 2)));   // 1 2
 ```
 
 Kilidi tutabildiğiniz **en kısa** bölge için tutun — tipik olarak
@@ -79,29 +150,31 @@ verir. Çekirdek deyim şöyle görünür:
 import "wings";
 
 func handle_root() {
-    return wings_text("merhaba thread " + toString(thread_id()));
+    return text("merhaba");
 }
 
 get("/", "handle_root");
-listen(8080);   // wings dahili olarak bağlantı başına thread başlatır
+listen_pool(8080, 4);   // dört işçi thread istekleri paralel karşılar
 ```
 
-Tüm framework için [HTTP Sunucusu (Wings)](/tr/ecosystem/http-server/)
-sayfasına bakın — thread'leme `listen` içinde gerçekleşir, yaygın
-durum için bunu kendiniz bağlamak zorunda değilsiniz.
+Tüm framework ve dinleyici kipleri için
+[HTTP Sunucusu (Wings)](/tr/ecosystem/http-server/) sayfasına bakın —
+thread'leme dinleyicinin içinde gerçekleşir, yaygın durum için bunu
+kendiniz bağlamak zorunda değilsiniz.
 
 ## Pratik kurallar
 
-- **Küçük değer iletin.** `thread_create` tek arg alır. Daha fazla
-  bağlam için bir `arrayJson` içine paketleyip worker'da çıkartın.
+- **Tek değer iletin.** `thread_create` tek arg alır. Daha fazla
+  bağlam için bir `json` nesnesine paketleyin — thread'e kopyalanır.
 - **Sadece paylaşılan yazma çevresinde kilit.** Değişmez verilerin
   okunması kilit gerektirmez; tek global kilit yerine kaynak başına
   mutex kullanın.
-- **Join etmiyorsanız detach edin.** Sızdırılmış thread handle'ı asla
-  geri alınmayacak gerçek bir OS thread'idir.
+- **Join ya da detach edin.** Sonuca ihtiyacınız varsa ya da beklemeniz
+  gerekiyorsa `thread_join`; değilse `thread_detach`. Sızdırılmış thread
+  handle'ı asla geri alınmayacak gerçek bir OS thread'idir.
 - **Sleep senkronizasyon değildir.** `sleep(ms)` koşul beklemek için
-  değil, hız ayarlamak içindir. Bir koşul beklemek için mutex + worker'ın
-  set ettiği bir bayrak kullanın.
+  değil, hız ayarlamak içindir. Thread'i join edin ya da atomik bir
+  bayrak kullanın.
 
 ## Async / await (kooperatif coroutine'ler)
 
@@ -165,15 +238,15 @@ print(await zincir(40));   // 42
 ```
 
 :::note
-`async`/`await` bir **AOT** özelliğidir (varsayılan `tulpar run` / `tulpar
-build`). State-machine dönüşümü değil, stackful-coroutine event loop ile
-çalışır. `async`/`await` ayrılmış anahtar kelimelerdir.
+`async`/`await` state-machine dönüşümü değil, stackful-coroutine event
+loop ile çalışır; masaüstünde, web'de ve Android'de çalışır.
+`async`/`await` ayrılmış anahtar kelimelerdir.
 :::
 
 :::caution
 Thread'ler (`thread_create`) ve `async`/`await` farklı araçlardır:
 thread'ler paralellik için gerçek OS thread'leridir; `async` ise bekleyişleri
-(timer'lar ve yakında async I/O) üst üste bindirmek için tek-iş-parçacıklı
+(timer'lar, async HTTP istemcisi) üst üste bindirmek için tek-iş-parçacıklı
 kooperatif zamanlamadır. Aynı task içinde coroutine `await`'i ile bloklayan
 `sleep`'i karıştırma.
 :::

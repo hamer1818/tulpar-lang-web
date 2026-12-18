@@ -1,44 +1,52 @@
 ---
 title: Dosya İşlemleri
-description: Tulpar'da dosya okuma ve yazma işlemleri.
+description: Tulpar'da dosya okuma, yazma ve ekleme; yol denetimi, dizin oluşturma ve desenle dosya bulma.
 ---
 
-## Dosya Okuma
+Dosya fonksiyonları yerleşiktir — `import` gerekmez. Yollar çalışma
+dizinine göredir. Okuma ve yazma bayt-güvenlidir: NUL bayt ya da ikili
+veri içeren içerik olduğu gibi geri gelir.
 
-`read_file` fonksiyonu bir dosyanın tüm içeriğini metin olarak okur.
+| Fonksiyon | Döndürür |
+|-----------|----------|
+| `read_file(yol)` | Dosyanın tamamı `str` olarak; açılamazsa `null` |
+| `write_file(yol, veri)` | Dosyayı baştan yazar; her bayt yazılınca `true` |
+| `append_file(yol, veri)` | Sonuna ekler; başarılıysa `true` |
+| `file_exists(yol)` | Var olan bir dosya **ya da** dizin için `true` |
+| `make_dirs(yol)` | Dizini üst dizinleriyle oluşturur (`mkdir -p`); sonunda varsa `true`, yolun bir parçası dosyaysa `false` |
+| `file_glob(desen)` | Eşleşen yollar (`*`, `?`) dizi olarak, ör. `["./a.txt"]`; yoksa `[]` |
+
+## Okuma
 
 ```tulpar
-// Dosya içeriğini oku
 str icerik = read_file("notlar.txt");
-print(icerik);
-```
-
-## Dosya Yazma
-
-`write_file` fonksiyonu bir dosyaya metin yazar (varsa üzerine yazar).
-
-```tulpar
-// Dosyaya yaz
-write_file("log.txt", "İşlem başlatıldı...");
-```
-
-## Dosyaya Ekleme
-
-`append_file` fonksiyonu bir dosyanın sonuna metin ekler.
-
-```tulpar
-// Dosyaya ekle
-append_file("log.txt", "\nİşlem tamamlandı.");
-```
-
-## Dosya Kontrolü
-
-`file_exists` fonksiyonu bir dosyanın var olup olmadığını kontrol eder.
-
-```tulpar
-if (file_exists("config.json")) {
-    print("Ayarlar yükleniyor...");
+if (icerik == null) {
+    print("notlar.txt açılamadı");
 } else {
-    print("Ayar dosyası bulunamadı!");
+    print(icerik);
 }
 ```
+
+## Yazma ve ekleme
+
+```tulpar
+write_file("log.txt", "ilk satır\n");     // dosyayı baştan yazar
+append_file("log.txt", "ikinci satır\n"); // sonuna ekler
+print(read_file("log.txt"));
+```
+
+## Dizinler ve desenler
+
+```tulpar
+make_dirs("cikti/raporlar/2026");
+write_file("cikti/raporlar/2026/a.txt", "A");
+write_file("cikti/raporlar/2026/b.txt", "B");
+
+str[] dosyalar = file_glob("cikti/raporlar/2026/*.txt");
+for (int i = 0; i < length(dosyalar); i++) {
+    print(dosyalar[i], file_exists(dosyalar[i]));
+}
+```
+
+Yerleşik silme ya da yeniden adlandırma yok; gerekirse
+[`sys_run`](/tr/stdlib/builtins/#süreç--ortam) ile bir kabuk komutu çalıştırın.
