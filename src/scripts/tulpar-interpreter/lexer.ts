@@ -18,6 +18,8 @@ export interface Token {
 }
 
 const KEYWORDS = new Set([
+	'struct',
+	'type',
 	'if',
 	'else',
 	'while',
@@ -52,6 +54,40 @@ const TYPES = new Set([
 	'json',
 	'void',
 ]);
+
+// Turkish spellings of the keywords and types, as the compiler's lexer reads
+// them (src/lexer/lexer.cpp in the language repo). Each maps to the English
+// form the parser knows; only aliases of words this interpreter supports.
+// A Map, not an object literal: an identifier such as `toString` must not
+// find Object.prototype members.
+const ALIASES = new Map<string, string>(Object.entries({
+	eğer: 'if', eger: 'if',
+	değilse: 'else', degilse: 'else', yoksa: 'else',
+	iken: 'while', tekrar: 'while',
+	için: 'for', icin: 'for',
+	içinde: 'in', icinde: 'in',
+	dur: 'break',
+	devam: 'continue', devam_et: 'continue',
+	fonk: 'func', fonksiyon: 'func', işlev: 'func', islev: 'func',
+	döndür: 'return', dondur: 'return', don: 'return', geri_döndür: 'return', geri_dondur: 'return',
+	doğru: 'true', dogru: 'true',
+	yanlış: 'false', yanlis: 'false',
+	dene: 'try', yakala: 'catch', sonunda: 'finally',
+	fırlat: 'throw', firlat: 'throw',
+	içe_aktar: 'import', ice_aktar: 'import',
+	eşle: 'match', esle: 'match',
+	tip: 'type',
+	tamsayı: 'int', tamsayi: 'int',
+	ondalık: 'float', ondalik: 'float',
+	metin: 'str',
+	mantıksal: 'bool', mantiksal: 'bool',
+	dizi: 'array',
+	diziTamsayı: 'arrayInt', diziTamsayi: 'arrayInt',
+	diziOndalık: 'arrayFloat', diziOndalik: 'arrayFloat',
+	diziMetin: 'arrayStr',
+	diziMantıksal: 'arrayBool', diziMantiksal: 'arrayBool',
+	diziJson: 'arrayJson',
+}));
 
 const TWO_CHAR_OPS = new Set([
 	'==',
@@ -246,6 +282,7 @@ export function tokenize(source: string): Token[] {
 		if (isIdentStart(ch)) {
 			let value = '';
 			while (i < len && isIdentCont(peek())) value += advance();
+			value = ALIASES.get(value) ?? value;
 			let type: TokenType = 'IDENT';
 			if (KEYWORDS.has(value)) type = 'KEYWORD';
 			else if (TYPES.has(value)) type = 'TYPE';

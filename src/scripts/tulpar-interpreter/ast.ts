@@ -24,6 +24,7 @@ export type Node =
 	| ForStmt
 	| ForInStmt
 	| FuncDecl
+	| StructDecl
 	| ReturnStmt
 	| BreakStmt
 	| ContinueStmt
@@ -205,8 +206,17 @@ export interface ForInStmt extends NodeBase {
 export interface FuncDecl extends NodeBase {
 	kind: 'FuncDecl';
 	name: string;
+	/** `func Type.name(...)`: a method of the struct `Type`, called with `self`. */
+	receiver?: string;
 	params: { name: string; declType: string | null }[];
 	body: Node;
+}
+
+/** `struct Name { type field; ... }` (also spelled `type` / `tip`). */
+export interface StructDecl extends NodeBase {
+	kind: 'StructDecl';
+	name: string;
+	fields: { name: string; type: string }[];
 }
 
 export interface ReturnStmt extends NodeBase {

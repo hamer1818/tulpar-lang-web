@@ -31,6 +31,7 @@ import type {
 	ImportStmt,
 	MatchExpr,
 	MatchPattern,
+	StructDecl,
 } from './ast.ts';
 import {
 	BreakSignal,
@@ -41,6 +42,7 @@ import {
 	TulparError,
 	TulparThrow,
 	VOID,
+	copyValue,
 	formatValue,
 	isTruthy,
 	makeArr,
@@ -51,7 +53,7 @@ import {
 	makeStr,
 	valuesEqual,
 } from './values.ts';
-import type { Value } from './values.ts';
+import type { StructDef, Value } from './values.ts';
 import { messages, type Locale } from './i18n.ts';
 
 export interface RunOptions {
@@ -67,9 +69,18 @@ export interface RunContext {
 	msg: ReturnType<typeof messages>;
 }
 
+// The built-in type names a declaration can carry; anything else is a struct.
+const BUILTIN_TYPES = new Set([
+	'int', 'float', 'str', 'bool', 'void', 'json',
+	'array', 'arrayInt', 'arrayFloat', 'arrayStr', 'arrayBool', 'arrayJson',
+]);
+
 export class Evaluator {
 	private globalEnv = new Env(null);
 	private ctx: RunContext;
+	private structs = new Map<string, StructDef>();
+	/** Methods by `Type.name`; each takes `self` as its first parameter. */
+	private methods = new Map<string, Value>();
 
 	constructor(opts: RunOptions) {
 		this.ctx = {
@@ -85,16 +96,84 @@ export class Evaluator {
 	}
 
 	run(program: Program): void {
-		// First pass: hoist function declarations so call-before-define works.
+		// First pass: hoist struct and function declarations so they can be
+		// used before the line that declares them.
+		for (const stmt of program.body) {
+			if (stmt.kind === 'StructDecl') this.declareStruct(stmt as StructDecl);
+		}
 		for (const stmt of program.body) {
 			if (stmt.kind === 'FuncDecl') {
 				this.execFuncDecl(stmt as FuncDecl, this.globalEnv);
 			}
 		}
 		for (const stmt of program.body) {
-			if (stmt.kind === 'FuncDecl') continue;
+			if (stmt.kind === 'FuncDecl' || stmt.kind === 'StructDecl') continue;
 			this.execStmt(stmt, this.globalEnv);
 		}
+	}
+
+	private declareStruct(node: StructDecl): void {
+		this.structs.set(node.name, {
+			name: node.name,
+			fields: node.fields,
+			isValue: node.fields.every((f) => f.type === 'int' || f.type === 'float' || f.type === 'bool'),
+		});
+	}
+
+	/** A struct whose fields were never set: zeros for a value struct, no fields otherwise. */
+	private emptyStruct(def: StructDef): Value {
+		const fields = new Map<string, Value>();
+		if (def.isValue) for (const f of def.fields) fields.set(f.name, defaultForType(f.type));
+		return { kind: 'struct', def, fields };
+	}
+
+	/** `v` as a `def`: from a literal such as `{ ad: "Ada", yas: 36 }`, or another struct. */
+	private toStruct(v: Value, def: StructDef, line?: number): Value {
+		if (v.kind === 'struct') {
+			if (v.def !== def) throw new TulparError(`Cannot use a ${v.def.name} as a ${def.name}`, line);
+			return copyValue(v);
+		}
+		if (v.kind === 'object') {
+			const s = this.emptyStruct(def) as Extract<Value, { kind: 'struct' }>;
+			for (const [key, val] of v.value) {
+				const field = def.fields.find((f) => f.name === key);
+				if (!field) throw new TulparError(`'${def.name}' has no field '${key}'`, line);
+				s.fields.set(key, this.convert(val, field.type, line));
+			}
+			return s;
+		}
+		if (v.kind === 'void' || v.kind === 'null') return this.emptyStruct(def);
+		throw new TulparError(`Cannot use ${v.kind} as a ${def.name}`, line);
+	}
+
+	/**
+	 * A value going into a place declared as `declType` (a variable, a
+	 * parameter or a struct field); `undefined` gives that type's default.
+	 */
+	private convert(v: Value | undefined, declType: string, line?: number): Value {
+		if (BUILTIN_TYPES.has(declType)) {
+			return v === undefined ? defaultForType(declType) : coerceToDeclType(copyValue(v), declType);
+		}
+		if (declType.endsWith('[]')) {
+			const def = this.structOf(declType.slice(0, -2), line);
+			if (!def.isValue) {
+				throw new TulparError(
+					`'${declType}': a struct array needs a struct whose fields are all int/bool/float; use \`array\` for ${def.name}`,
+					line,
+				);
+			}
+			if (v === undefined) return makeArr([]);
+			if (v.kind !== 'array') throw new TulparError(`Cannot use ${v.kind} as ${declType}`, line);
+			return makeArr(v.value.map((item) => this.toStruct(item, def, line)));
+		}
+		const def = this.structOf(declType, line);
+		return v === undefined ? this.emptyStruct(def) : this.toStruct(v, def, line);
+	}
+
+	private structOf(name: string, line?: number): StructDef {
+		const def = this.structs.get(name);
+		if (!def) throw new TulparError(`Unknown type '${name}'`, line);
+		return def;
 	}
 
 	private tick(line?: number): void {
@@ -134,10 +213,13 @@ export class Evaluator {
 			case 'FuncDecl':
 				this.execFuncDecl(node as FuncDecl, env);
 				return;
+			case 'StructDecl':
+				this.declareStruct(node as StructDecl);
+				return;
 			case 'Return': {
 				const r = node as ReturnStmt;
 				const v = r.value ? this.evaluate(r.value, env) : VOID;
-				throw new ReturnSignal(v);
+				throw new ReturnSignal(copyValue(v));
 			}
 			case 'Break':
 				throw new BreakSignal();
@@ -160,14 +242,8 @@ export class Evaluator {
 	}
 
 	private execVarDecl(node: VarDecl, env: Env): void {
-		let value: Value;
-		if (node.init) {
-			value = this.evaluate(node.init, env);
-			value = coerceToDeclType(value, node.declType);
-		} else {
-			value = defaultForType(node.declType);
-		}
-		env.define(node.name, value);
+		const init = node.init ? this.evaluate(node.init, env) : undefined;
+		env.define(node.name, this.convert(init, node.declType, node.line));
 	}
 
 	private execBlock(node: Block, env: Env): void {
@@ -227,7 +303,7 @@ export class Evaluator {
 		loopEnv.define(node.varName, NULL);
 		const items = iterableValues(iter, node.line);
 		for (const item of items) {
-			loopEnv.set(node.varName, item);
+			loopEnv.set(node.varName, copyValue(item));
 			try {
 				this.execStmt(node.body, loopEnv);
 			} catch (e) {
@@ -239,6 +315,17 @@ export class Evaluator {
 	}
 
 	private execFuncDecl(node: FuncDecl, env: Env): void {
+		if (node.receiver) {
+			// func Type.name(...): `self` is an implicit first parameter.
+			this.methods.set(`${node.receiver}.${node.name}`, {
+				kind: 'function',
+				name: `${node.receiver}.${node.name}`,
+				params: [{ name: 'self', declType: node.receiver }, ...node.params],
+				body: node.body,
+				closure: env,
+			});
+			return;
+		}
 		const fn: Value = {
 			kind: 'function',
 			name: node.name,
@@ -432,6 +519,7 @@ export class Evaluator {
 	}
 
 	private assignTo(target: Node, value: Value, env: Env): void {
+		value = copyValue(value);
 		if (target.kind === 'Identifier') {
 			const name = (target as Identifier).name;
 			if (env.has(name)) env.set(name, value);
@@ -448,6 +536,12 @@ export class Evaluator {
 		if (target.kind === 'Member') {
 			const t = target as MemberExpr;
 			const container = this.evaluate(t.target, env);
+			if (container.kind === 'struct') {
+				const field = container.def.fields.find((f) => f.name === t.name);
+				if (!field) throw new TulparError(`'${container.def.name}' has no field '${t.name}'`, t.line);
+				container.fields.set(t.name, this.convert(value, field.type, t.line));
+				return;
+			}
 			if (container.kind !== 'object') {
 				throw new TulparError('Member assignment on non-object', t.line);
 			}
@@ -458,12 +552,50 @@ export class Evaluator {
 	}
 
 	private evalCall(node: Call, env: Env): Value {
+		if (node.callee.kind === 'Member') {
+			const m = node.callee as MemberExpr;
+			// Type.method(x): a method called through its struct's name.
+			if (m.target.kind === 'Identifier') {
+				const typeName = (m.target as Identifier).name;
+				if (this.structs.has(typeName) && !env.has(typeName)) {
+					const method = this.methods.get(`${typeName}.${m.name}`);
+					if (!method) throw new TulparError(`'${typeName}' has no method '${m.name}'`, node.line);
+					return this.callValue(method, node.args.map((a) => this.evaluate(a, env)), node.line);
+				}
+			}
+			const target = this.evaluate(m.target, env);
+			if (target.kind === 'struct') {
+				// x.name(...): the struct's method, or else a function whose
+				// first parameter is the struct (`area(r)` is `r.area()`).
+				const args = [target, ...node.args.map((a) => this.evaluate(a, env))];
+				const method = this.methods.get(`${target.def.name}.${m.name}`);
+				// The compiler (v3.49) finds `x.name()` methods only on value
+				// structs; on one with a str or array field the call fails at
+				// run time, so it does here too.
+				if (method && target.def.isValue) return this.callValue(method, args, node.line);
+				const fn = env.get(m.name);
+				if (fn && (fn.kind === 'function' || fn.kind === 'native')) return this.callValue(fn, args, node.line);
+				if (method) {
+					throw new TulparError(
+						`'${m.name}' is neither a function nor a field holding a closure. Methods called as x.${m.name}() work only on structs whose fields are all int/float/bool; for ${target.def.name}, write func ${m.name}(${target.def.name} x) instead`,
+						node.line,
+					);
+				}
+				throw new TulparError(`'${target.def.name}' has no method '${m.name}'`, node.line);
+			}
+			// A json field holding a function.
+			const callee = this.readMember(target, m.name, m.line);
+			return this.callValue(callee, node.args.map((a) => this.evaluate(a, env)), node.line);
+		}
 		const callee = this.evaluate(node.callee, env);
-		const args = node.args.map((a) => this.evaluate(a, env));
+		return this.callValue(callee, node.args.map((a) => this.evaluate(a, env)), node.line);
+	}
 
+	private callValue(callee: Value, args: Value[], line: number): Value {
+		const node = { line };
 		if (callee.kind === 'native') {
 			try {
-				return callee.fn(args);
+				return callee.fn(args.map(copyValue));
 			} catch (e) {
 				if (e instanceof TulparError) throw e;
 				if (e instanceof TulparThrow) throw e;
@@ -478,7 +610,7 @@ export class Evaluator {
 			for (let i = 0; i < callee.params.length; i++) {
 				const p = callee.params[i];
 				const arg = i < args.length ? args[i] : VOID;
-				callEnv.define(p.name, p.declType ? coerceToDeclType(arg, p.declType) : arg);
+				callEnv.define(p.name, p.declType ? this.convert(arg, p.declType, line) : copyValue(arg));
 			}
 			try {
 				this.execStmt(callee.body, callEnv);
@@ -498,12 +630,17 @@ export class Evaluator {
 	}
 
 	private evalMember(node: MemberExpr, env: Env): Value {
-		const target = this.evaluate(node.target, env);
+		return this.readMember(this.evaluate(node.target, env), node.name, node.line);
+	}
+
+	private readMember(target: Value, name: string, line: number): Value {
 		if (target.kind === 'object') {
-			const v = target.value.get(node.name);
+			const v = target.value.get(name);
 			return v ?? NULL;
 		}
-		throw new TulparError(`Cannot read member '${node.name}' on ${target.kind}`, node.line);
+		// A struct field that was never set reads as 0, as in the compiler.
+		if (target.kind === 'struct') return target.fields.get(name) ?? makeInt(0);
+		throw new TulparError(`Cannot read member '${name}' on ${target.kind}`, line);
 	}
 }
 
@@ -577,6 +714,9 @@ function applyBinary(op: string, a: Value, b: Value, line?: number): Value {
 	if (op === '-' || op === '*' || op === '/' || op === '%') {
 		return numericOp(a, b, op, line);
 	}
+	// The compiler (v3.49) has no struct equality: `==` on a struct is
+	// always false, even against itself, and `!=` always true.
+	if ((op === '==' || op === '!=') && (a.kind === 'struct' || b.kind === 'struct')) return makeBool(op === '!=');
 	if (op === '==') return makeBool(valuesEqual(a, b));
 	if (op === '!=') return makeBool(!valuesEqual(a, b));
 	if (op === '<' || op === '>' || op === '<=' || op === '>=') {

@@ -75,19 +75,22 @@ export function registerBuiltins(
 	def('toBool', (args) => makeBool(isTruthy(args[0] ?? NULL)));
 
 	// === Collection helpers ===
-	def('length', (args) => {
-		const v = args[0] ?? NULL;
-		switch (v.kind) {
-			case 'str':
-				return makeInt(v.value.length);
-			case 'array':
-				return makeInt(v.value.length);
-			case 'object':
-				return makeInt(v.value.size);
-			default:
-				throw new TulparError(`length: cannot apply to ${v.kind}`);
-		}
-	});
+	// `len` and `length` are the same builtin in the compiler.
+	for (const name of ['len', 'length']) {
+		def(name, (args) => {
+			const v = args[0] ?? NULL;
+			switch (v.kind) {
+				case 'str':
+					return makeInt(v.value.length);
+				case 'array':
+					return makeInt(v.value.length);
+				case 'object':
+					return makeInt(v.value.size);
+				default:
+					throw new TulparError(`${name}: cannot apply to ${v.kind}`);
+			}
+		});
+	}
 	def('range', (args) => {
 		const a0 = args[0];
 		const a1 = args[1];

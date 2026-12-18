@@ -20,7 +20,26 @@ export type Value =
 			kind: 'native';
 			name: string;
 			fn: (args: Value[]) => Value;
-	  };
+	  }
+	| { kind: 'struct'; def: StructDef; fields: Map<string, Value> };
+
+/** A `struct` / `type` declaration: its fields in declaration order. */
+export interface StructDef {
+	name: string;
+	fields: { name: string; type: string }[];
+	/**
+	 * Every field is int, float or bool. The compiler keeps such a struct
+	 * unboxed: assigning, passing or returning it copies it. Any other
+	 * struct is a reference, shared the same way as arrays and json.
+	 */
+	isValue: boolean;
+}
+
+/** A copy where the compiler copies (value structs); the value itself otherwise. */
+export function copyValue(v: Value): Value {
+	if (v.kind !== 'struct' || !v.def.isValue) return v;
+	return { kind: 'struct', def: v.def, fields: new Map(v.fields) };
+}
 
 export class TulparError extends Error {
 	line?: number;
@@ -168,11 +187,12 @@ export function valuesEqual(a: Value, b: Value): boolean {
 /**
  * Format a value the same way Tulpar's runtime print does:
  * - int  -> %lld
- * - float -> %g (trims trailing zeros)
+ * - float -> the shortest text that reads back as the same number
  * - str  -> raw chars
  * - bool -> "true" / "false"
  * - array -> [a, b, c]
  * - object -> {"key": value, ...}
+ * - struct -> Name { field: value, ... } (fields never set are left out)
  */
 export function formatValue(v: Value): string {
 	switch (v.kind) {
@@ -201,6 +221,14 @@ export function formatValue(v: Value): string {
 			return `<func ${v.name}>`;
 		case 'native':
 			return `<native ${v.name}>`;
+		case 'struct': {
+			const parts: string[] = [];
+			for (const f of v.def.fields) {
+				const val = v.fields.get(f.name);
+				if (val) parts.push(`${f.name}: ${formatValueQuoted(val)}`);
+			}
+			return parts.length ? `${v.def.name} { ${parts.join(', ')} }` : `${v.def.name} {}`;
+		}
 	}
 }
 
@@ -209,19 +237,40 @@ function formatValueQuoted(v: Value): string {
 	return formatValue(v);
 }
 
+/**
+ * The compiler's float printing (aot_format_float in
+ * src/vm/runtime_bindings.cpp): the fewest significant digits, 1 to 17,
+ * whose `%.*g` text reads back as the same double. 0.1 + 0.2 prints
+ * 0.30000000000000004 and 1000000.5 prints 1000000.5. Where `%g` turns
+ * scientific for a number between 1e-4 and 1e16 (30.0 -> "3e+01"), it is
+ * written out plainly instead, if that is still exact.
+ */
 function formatFloat(n: number): string {
 	if (!Number.isFinite(n)) {
 		if (Number.isNaN(n)) return 'nan';
 		return n > 0 ? 'inf' : '-inf';
 	}
-	// emulate %g — at most 6 significant digits, drop trailing zeros, scientific when extreme
-	const abs = Math.abs(n);
-	if (abs !== 0 && (abs < 1e-4 || abs >= 1e6)) {
-		return n.toExponential(5).replace(/0+e/, 'e').replace(/\.e/, 'e');
+	for (let prec = 1; prec <= 17; prec++) {
+		const s = printfG(n, prec);
+		if (Number(s) !== n) continue;
+		if (!s.includes('e')) return s;
+		const abs = Math.abs(n);
+		if (abs < 1e-4 || abs >= 1e16) return s;
+		const plain = n.toFixed(0);
+		return Number(plain) === n ? plain : s;
 	}
-	let s = n.toPrecision(6);
-	if (s.includes('.')) {
-		s = s.replace(/0+$/, '').replace(/\.$/, '');
+	return printfG(n, 17);
+}
+
+/** C's printf("%.*g", prec, n): `prec` significant digits, trailing zeros dropped. */
+function printfG(n: number, prec: number): string {
+	if (n === 0) return Object.is(n, -0) ? '-0' : '0';
+	const [mantissa, exp] = n.toExponential(prec - 1).split('e');
+	const x = Number(exp);
+	const trim = (s: string) => (s.includes('.') ? s.replace(/0+$/, '').replace(/\.$/, '') : s);
+	if (x < -4 || x >= prec) {
+		// The exponent has at least two digits, as in C: 1e-07, 1e+16.
+		return `${trim(mantissa)}e${x < 0 ? '-' : '+'}${String(Math.abs(x)).padStart(2, '0')}`;
 	}
-	return s;
+	return trim(n.toFixed(prec - 1 - x));
 }
