@@ -27,3 +27,6 @@ astro/
 
 # KDE klasor ayarlari (yerel artik)
 .directory
+
+# Python bytecode (tools/blender)
+__pycache__/
