@@ -1,0 +1,200 @@
+---
+/**
+ * Yazıt Yolu — learn Tulpar by reading inscription stones on a night steppe.
+ * A full-screen page of its own (not a Starlight doc page). The 3D road is
+ * src/scripts/yazit/scene.ts; the lessons are src/scripts/yazit/lessons.ts.
+ */
+import '../../styles/yazit.css';
+
+interface Props {
+	locale: 'en' | 'tr';
+}
+const { locale } = Astro.props;
+const tr = locale === 'tr';
+const SITE = 'https://tulparlang.dev';
+const paths = { en: '/play/', tr: '/tr/oyun/' };
+
+const t = tr
+	? {
+			title: 'Yazıt Yolu — Tulpar’ı oynayarak öğren',
+			description:
+				'Gece bozkırında yazıtlı taşları okuyarak Tulpar programlama dilini öğren: her taş tarayıcında çalıştırdığın küçük bir görev.',
+			home: '/tr/',
+			brand: 'Tulpar',
+			game: 'Yazıt Yolu',
+			otherLabel: 'English',
+			stones: 'Taşlar',
+			loading: 'Taşlar yontuluyor…',
+			hint: 'Görevi çöz, yazıt okunsun.',
+			task: 'Görev',
+			code: 'Kod',
+			run: 'Çalıştır',
+			reset: 'Baştan yaz',
+			keys: 'Ctrl + Enter ile çalıştır',
+			doc: 'Dokümanda oku:',
+			finaleTitle: 'Yolun bütün taşları okundu',
+			finaleBody:
+				'Tulpar’ın temellerini yazdın: çıktı, değişkenler, döngüler, fonksiyonlar, diziler, nesneler, hatalar ve kendi tiplerin. Sırada gerçek bir program var: Wings öğreticisi adım adım bir web uygulaması kuruyor. Onun için Tulpar’ı bilgisayarına kurman gerekecek.',
+			finaleDoc: 'Wings öğreticisine geç',
+			finaleDocHref: '/tr/ecosystem/wings-tutorial/',
+			restart: 'Yolu baştan yürü',
+			strings: {
+				stone: 'Taş {n} / {total}',
+				stoneLabel: 'Taş {n}: {title}',
+				solvedMark: 'okundu',
+				lockedMark: 'kilitli',
+				run: 'Çalıştır',
+				running: 'Çalışıyor…',
+				ok: 'Yazıt okundu. Tulpar yola hazır.',
+				error: 'Kod çalışırken bir hata çıktı. Çıktıdaki satır numarasına bak.',
+				semicolon: 'Bir satırın sonunda `;` eksik. Hata mesajı hangi satır olduğunu gösteriyor.',
+				output: 'Kod çalıştı ama çıktı beklenenden farklı.',
+				expected: 'Beklenen çıktı',
+				yours: 'Senin çıktın',
+				empty: '(çıktı yok)',
+				next: 'Sonraki taşa uç',
+				finish: 'Yolu tamamla',
+				unread: 'okunmadı',
+				loading: 'Taşlar yontuluyor…',
+				noScene: '3D sahne açılamadı; dersler yine de çalışır.',
+			},
+		}
+	: {
+			title: 'Yazıt Yolu — learn Tulpar by playing',
+			description:
+				'Learn the Tulpar programming language by reading inscription stones on a night steppe: every stone is a small task you run in your browser.',
+			home: '/',
+			brand: 'Tulpar',
+			game: 'Yazıt Yolu',
+			otherLabel: 'Türkçe',
+			stones: 'Stones',
+			loading: 'Carving the stones…',
+			hint: 'Solve the task and the inscription reads.',
+			task: 'Task',
+			code: 'Code',
+			run: 'Run',
+			reset: 'Start over',
+			keys: 'Ctrl + Enter runs it',
+			doc: 'Read more in the docs:',
+			finaleTitle: 'Every stone on the road is read',
+			finaleBody:
+				'You have written the basics of Tulpar: output, variables, loops, functions, arrays, objects, errors and types of your own. Next comes a real program: the Wings tutorial builds a web app step by step. For that you will need Tulpar installed on your computer.',
+			finaleDoc: 'Go on to the Wings tutorial',
+			finaleDocHref: '/ecosystem/wings-tutorial/',
+			restart: 'Walk the road again',
+			strings: {
+				stone: 'Stone {n} of {total}',
+				stoneLabel: 'Stone {n}: {title}',
+				solvedMark: 'read',
+				lockedMark: 'locked',
+				run: 'Run',
+				running: 'Running…',
+				ok: 'The inscription is read. Tulpar is ready to ride on.',
+				error: 'The code hit an error. The line number in the output shows where.',
+				semicolon: 'A line is missing its `;` at the end. The error shows which line.',
+				output: 'The code ran, but the output is not what the stone asks for.',
+				expected: 'Expected output',
+				yours: 'Your output',
+				empty: '(no output)',
+				next: 'Fly to the next stone',
+				finish: 'Finish the road',
+				unread: 'unread',
+				loading: 'Carving the stones…',
+				noScene: 'The 3D scene could not start; the lessons still work.',
+			},
+		};
+const other = tr ? 'en' : 'tr';
+---
+
+<!doctype html>
+<html lang={locale} dir="ltr">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>{t.title}</title>
+		<meta name="description" content={t.description} />
+		<link rel="canonical" href={SITE + paths[locale]} />
+		<link rel="alternate" hreflang="en" href={SITE + paths.en} />
+		<link rel="alternate" hreflang="tr" href={SITE + paths.tr} />
+		<meta property="og:title" content={t.title} />
+		<meta property="og:description" content={t.description} />
+		<meta property="og:url" content={SITE + paths[locale]} />
+		<meta name="theme-color" content="#0e1a33" />
+		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link
+			rel="stylesheet"
+			href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;700&family=Noto+Sans+Old+Turkic&display=swap"
+		/>
+		<link rel="preload" href="/yazit/yazit.glb" as="fetch" type="model/gltf-binary" crossorigin />
+	</head>
+	<body>
+		<div class="yz-app" data-yazit data-locale={locale}>
+			<script type="application/json" id="yz-strings" set:html={JSON.stringify(t.strings)} />
+			<header class="yz-top">
+				<a class="yz-brand" href={t.home}>
+					<img src="/favicon.svg" alt="" width="26" height="26" />
+					<span>{t.brand}</span>
+				</a>
+				<span class="yz-name">{t.game}</span>
+				<a class="yz-lang" href={paths[other]} hreflang={other} lang={other}>{t.otherLabel}</a>
+			</header>
+
+			<div class="yz-stage">
+				<canvas class="yz-canvas" aria-hidden="true"></canvas>
+				<p class="yz-loading" aria-hidden="true">{t.loading}</p>
+				<div class="yz-reading" aria-live="polite">
+					<p class="yz-reading__runes" dir="rtl" aria-hidden="true"></p>
+					<p class="yz-reading__latin"></p>
+					<p class="yz-reading__hint">{t.hint}</p>
+				</div>
+			</div>
+
+			<main class="yz-panel">
+				<nav class="yz-stones" aria-label={t.stones}><ol></ol></nav>
+
+				<article class="yz-lesson">
+					<p class="yz-count"></p>
+					<h1></h1>
+					<div class="yz-body"></div>
+					<div class="yz-taskbox">
+						<h2>{t.task}</h2>
+						<p class="yz-task"></p>
+					</div>
+					<div class="yz-editor">
+						<pre aria-hidden="true"><code></code></pre>
+						<textarea spellcheck="false" autocapitalize="off" autocomplete="off" aria-label={t.code} translate="no"
+						></textarea>
+					</div>
+					<div class="yz-actions">
+						<button type="button" class="yz-btn yz-btn--run" data-run>{t.run}</button>
+						<button type="button" class="yz-btn yz-btn--quiet" data-reset>{t.reset}</button>
+						<span class="yz-keys">{t.keys}</span>
+					</div>
+					<p class="yz-feedback" role="status"></p>
+					<pre class="yz-output" hidden></pre>
+					<div class="yz-after" hidden>
+						<button type="button" class="yz-btn yz-btn--run" data-next></button>
+						<a class="yz-doc" data-doc href="#">{t.doc} <span></span></a>
+					</div>
+				</article>
+
+				<section class="yz-finale" hidden>
+					<h2 tabindex="-1">{t.finaleTitle}</h2>
+					<p>{t.finaleBody}</p>
+					<div class="yz-actions">
+						<a class="yz-btn yz-btn--run" href={t.finaleDocHref}>{t.finaleDoc}</a>
+						<button type="button" class="yz-btn yz-btn--quiet" data-restart>{t.restart}</button>
+					</div>
+				</section>
+			</main>
+		</div>
+
+		<script>
+			import { boot } from '../../scripts/yazit/game';
+			const app = document.querySelector<HTMLElement>('[data-yazit]');
+			if (app) boot(app);
+		</script>
+	</body>
+</html>
