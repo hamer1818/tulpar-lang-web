@@ -1,111 +1,86 @@
 ---
 title: LLVM Tabanlı, AOT-Derlenen Programlama Dili
-description: Python kadar kolay, C kadar hızlı. LLVM 18 arka uçlu, statik tipli, AOT-derlenen bir dil — HTTP / JSON / SQLite / OpenAPI yığını runtime'a gömülü, framework gerekmez.
+description: Python kadar kolay, C kadar hızlı. LLVM arka uçlu, statik tipli, AOT-derlenen bir dil — HTTP / JSON / SQLite / OpenAPI yığını runtime'a gömülü, framework gerekmez.
 template: splash
 ---
 
 import TulparPlayground from '../../../components/TulparPlayground.astro';
-import CodeTabs from '../../../components/CodeTabs.astro';
 import CompilePipeline from '../../../components/CompilePipeline.astro';
 import CompareTable from '../../../components/CompareTable.astro';
-import Bilingual from '../../../components/Bilingual.astro';
+import KeywordSwitch from '../../../components/KeywordSwitch.astro';
 import Icon from '../../../components/Icon.astro';
 import LandingMotion from '../../../components/LandingMotion.astro';
+
+export const heroEn = `import "wings";
+
+func greet(req) {
+    var name = req.json["name"];
+    if (name == "") {
+        return bad_request("Name required");
+    }
+    return ok("Hello, " + name + "!");
+}
+
+post("/greet", "greet");
+serve(8080);`;
+
+export const heroTr = `içe_aktar "wings";
+
+fonk selamla(req) {
+    değişken isim = req.json["name"];
+    eğer (isim == "") {
+        döndür bad_request("İsim gerekli");
+    }
+    döndür ok("Merhaba, " + isim + "!");
+}
+
+post("/selamla", "selamla");
+serve(8080);`;
+
+export const playgroundCode = `// Klasik özyineleme, tek satır dallar:  cond ? a : b
+func fib(int n) {
+    return n < 2 ? n : fib(n - 1) + fib(n - 2);
+}
+
+for (int i = 0; i < 12; i++) {
+    print("fib(" + toString(i) + ") = " + toString(fib(i)));
+}`;
 
 <div class="tlp-landing">
 
 <LandingMotion />
 
 <section class="tlp-hero">
-	<div class="tlp-hero__bg" aria-hidden="true"><canvas class="tlp-hero__canvas"></canvas></div>
+	<span class="tlp-hero__runes" aria-hidden="true" dir="rtl">𐱃𐰆𐰞𐰯𐰺</span>
 	<div class="tlp-hero__content">
-		<span class="tlp-hero__badge"><span class="tlp-hero__pulse"></span>LLVM tabanlı, AOT-derlenen programlama dili</span>
-		<h1 class="tlp-hero__title">Her şeyi kur<span>gereksiz kod olmadan</span></h1>
-		<p class="tlp-hero__lead">
-			Python kadar kolay, C kadar hızlı. Statik tipli, AOT-derlenen bir dil —
-			HTTP, JSON, SQLite, bir ORM, OpenAPI ve C FFI doğrudan runtime'a gömülü.
-			<code>npm install</code> yok, pip yok, bağımlılık yok.
-		</p>
-		<div class="tlp-hero__actions">
-			<a class="tlp-btn tlp-btn--primary" href="/tr/intro/getting-started/">Başlarken <Icon name="arrow-right" size={18} /></a>
-			<a class="tlp-btn tlp-btn--ghost" href="#playground"><Icon name="play" size={16} /> Playground'u aç</a>
-			<a class="tlp-btn tlp-btn--minimal" href="https://github.com/hamer1818/TulparLang"><Icon name="github" size={18} /> GitHub</a>
+		<h1 class="tlp-hero__title">Türkçe ya da İngilizce yaz. Tek bir binary olarak dağıt.</h1>
+		<p class="tlp-hero__lead">Tulpar, LLVM ile önceden (AOT) derlenen, statik tipli bir dil. HTTP sunucusu, JSON, SQLite, ORM ve OpenAPI runtime ile birlikte gelir; bir web API'si tek dosyadır ve hiçbir paket kurmaz.</p>
+		<div class="tlp-install">
+			<span class="tlp-prompt" aria-hidden="true">$</span>
+			<code data-copy-text>{"curl -fsSL https://tulparlang.dev/install.sh | bash"}</code>
+			<button type="button" class="tlp-install__copy" data-copy data-label-done="Kopyalandı" aria-label="Kurulum komutunu kopyala"><Icon name="copy" size={15} /><span>Kopyala</span></button>
 		</div>
-		<div class="tlp-hero__stats">
-			<div class="tlp-hero__stat"><b>~36k</b><span>istek/sn · Tulpar pool</span></div>
-			<div class="tlp-hero__stat"><b>C sınıfı</b><span>tam sayı çekirdekleri · AOT</span></div>
-			<div class="tlp-hero__stat"><b>0</b><span>dış bağımlılık</span></div>
+		<p class="tlp-install__note">Linux ve macOS için. <a href="/tr/intro/installation/">Windows ve diğer kurulum yolları</a></p>
+		<div class="tlp-hero__actions">
+			<a class="tlp-btn tlp-btn--primary" href="/tr/intro/getting-started/">Başlarken</a>
+			<a class="tlp-btn tlp-btn--ghost" href="#playground"><Icon name="play" size={16} /> Tarayıcıda dene</a>
+			<a class="tlp-btn tlp-btn--minimal" href="https://github.com/hamer1818/TulparLang"><Icon name="github" size={18} /> GitHub</a>
 		</div>
 	</div>
 
-	<CodeTabs
-		liveText="çalışıyor"
-		tabs={[
-			{
-				icon: "globe",
-				label: "Web API",
-				file: "api.tpr",
-				code: `içe_aktar "wings";
-içe_aktar "orm";
-
-orm_open("app.db");
-define_model("users", {
-    "name": "TEXT", "age": "INTEGER"
-});
-
-fonk kullanicilari_listele(req) {
-    döndür ok(orm_all("users"));
-}
-
-get("/users", "kullanicilari_listele");
-serve(8080);  // + Swagger UI, /openapi.json`
-			},
-			{
-				icon: "terminal",
-				label: "CLI Aracı",
-				file: "sayac.tpr",
-				code: `// Tüm .tpr dosyalarındaki satırları say
-değişken toplam = 0;
-değişken dosyalar = list_dir(".");
-
-için (str d içinde dosyalar) {
-    eğer (endsWith(d, ".tpr")) {
-        str icerik = read_file(d);
-        değişken satirlar = split(icerik, "\\n");
-        tamsayi n = length(satirlar);
-        print(d + ": " + toString(n));
-        toplam = toplam + n;
-    }
-}
-
-print("Toplam: " + toString(toplam));`
-			},
-			{
-				icon: "chart-column",
-				label: "Veri",
-				file: "istatistik.tpr",
-				code: `// Bir veri setinden istatistik hesapla
-fonk ortalama(array veri) {
-    ondalik toplam = 0.0;
-    için (değişken x içinde veri) {
-        toplam = toplam + toFloat(x);
-    }
-    döndür toplam / toFloat(length(veri));
-}
-
-değişken notlar = [85, 92, 78, 96, 88, 73, 91];
-ondalik ort = ortalama(notlar);
-print("Ortalama: " + toString(ort));
-print("En yüksek: " + toString(max(notlar)));
-print("En düşük:  " + toString(min(notlar)));`
-			}
-		]}
+	<KeywordSwitch
+		shown="tr"
+		switchLabel="Anahtar kelime dili"
+		caption="Her anahtar kelimenin Türkçe bir karşılığı var. İki yazım da aynı binary'ye derlenir."
+		en={{ file: "greet.tpr", code: heroEn }}
+		tr={{ file: "selamla.tpr", code: heroTr }}
 	/>
 </section>
 
+<div class="tlp-kilim" aria-hidden="true"></div>
+
 <section class="tlp-section">
 	<div class="tlp-section__head">
-		<span class="tlp-eyebrow">Kaputun altında</span>
 		<h2>Tek komut, tek native binary</h2>
 		<p><code>tulpar build</code> tüm hattı önceden (AOT) çalıştırır. Dağıttığın şey bağımsız, native bir çalıştırılabilir dosya — VM yok, yorumlayıcı yok.</p>
 	</div>
@@ -115,7 +90,7 @@ print("En düşük:  " + toString(min(notlar)));`
 		stages={[
 			{ label: "api.tpr", title: "Kaynak", desc: "İngilizce ya da Türkçe anahtar kelimeler — aynı derleyici." },
 			{ label: "lexer → parser", title: "Ayrıştırma", desc: "Kaynak AST'ye dönüşür. Sözdizimi hataları burada, senin dilinde durur." },
-			{ label: "LLVM 18 IR", title: "Kod üretimi", desc: "AST, LLVM IR'a indirgenir." },
+			{ label: "LLVM IR", title: "Kod üretimi", desc: "AST, LLVM IR'a indirgenir." },
 			{ label: "clang + runtime", title: "Bağlama", desc: "Tulpar runtime ile bağlanır: HTTP, JSON, SQLite ve fazlası." },
 			{ label: "./api", title: "Native binary", desc: "Bağımsız bir çalıştırılabilir dosya. VM yok, yorumlayıcı yok." }
 		]}
@@ -124,7 +99,6 @@ print("En düşük:  " + toString(min(notlar)));`
 
 <section class="tlp-section">
 	<div class="tlp-section__head">
-		<span class="tlp-eyebrow">Benchmark</span>
 		<h2>Önemli yerde hızlı</h2>
 		<p><code>GET /</code> → JSON <code>{"{"}"hello":"world"{"}"}</code> throughput'u, keep-alive, native yük aracı, tek 14-vCPU kutu. Her runtime kendi önerilen tek-process yapılandırmasında.</p>
 	</div>
@@ -150,15 +124,12 @@ print("En düşük:  " + toString(min(notlar)));`
 			<div class="tlp-bench__track"><div class="tlp-bench__fill" style="--val:10%"></div></div>
 			<div class="tlp-bench__val">~3.5k istek/sn</div>
 		</div>
-		<p class="tlp-bench__note">
-			Üstelik latency düşük kalıyor: <strong>p50 0.32 ms</strong> (Tulpar) vs 3.3 ms (FastAPI). CPU'da Tulpar <strong>fib'de C'yi 2,7× geçiyor</strong> (<code>gcc -O3 -march=native -flto</code>'ya karşı), sieve ve intloop'ta başa baş; arrayiter ve strcat'i eşit bayrak ve eşit araçla C alıyor. <a href="/tr/ecosystem/benchmarks/">Tüm tablo, bayrak matrisi ve geri çekilen iddialar</a>
-		</p>
+		<p class="tlp-bench__note">Üstelik latency düşük kalıyor: <strong>p50 0.32 ms</strong> (Tulpar) vs 3.3 ms (FastAPI). CPU'da Tulpar <strong>fib'de C'yi 2,7× geçiyor</strong> (<code>gcc -O3 -march=native -flto</code>'ya karşı), sieve ve intloop'ta başa baş; arrayiter ve strcat'i eşit bayrak ve eşit araçla C alıyor. <a href="/tr/ecosystem/benchmarks/">Tüm tablo, bayrak matrisi ve geri çekilen iddialar</a></p>
 	</div>
 </section>
 
 <section class="tlp-section">
 	<div class="tlp-section__head">
-		<span class="tlp-eyebrow">Neden Tulpar?</span>
 		<h2>Hepsi bir arada vs. parça parça kurulum</h2>
 		<p>Başka yerde dört paket gerektiren şey, Tulpar'da tek binary ile gelir.</p>
 	</div>
@@ -179,7 +150,6 @@ print("En düşük:  " + toString(min(notlar)));`
 
 <section class="tlp-section">
 	<div class="tlp-section__head">
-		<span class="tlp-eyebrow">Özellikler</span>
 		<h2>İhtiyacın olan her şey zaten kutuda</h2>
 	</div>
 
@@ -202,7 +172,7 @@ print("En düşük:  " + toString(min(notlar)));`
 		<div class="tlp-bento__item">
 			<div class="tlp-bento__icon"><Icon name="zap" /></div>
 			<h3>C sınıfı performans</h3>
-			<p>LLVM 18 ile bağımsız yerel binary'ye AOT-derlenir. Üretimde VM yükü yok.</p>
+			<p>LLVM ile bağımsız yerel binary'ye AOT-derlenir. Üretimde VM yükü yok.</p>
 		</div>
 		<div class="tlp-bento__item">
 			<div class="tlp-bento__icon"><Icon name="database" /></div>
@@ -237,75 +207,23 @@ print("En düşük:  " + toString(min(notlar)));`
 	</div>
 </section>
 
-<section class="tlp-section">
-	<div class="tlp-section__head">
-		<span class="tlp-eyebrow">Kendi dilinde kod yaz</span>
-		<h2>İngilizce ve Türkçe — aynı derleyici, aynı binary</h2>
-		<p>Her anahtar kelimenin Türkçe karşılığı var. Serbestçe karıştır veya tamamen tek dilde yaz. Derleyici tanıları yerel ayarını takip eder. Bir anahtar kelimenin üzerine gel, karşılığı yansın.</p>
-	</div>
-
-	<Bilingual
-		panes={[
-			{
-				lang: "EN",
-				file: "greet.tpr",
-				badge: "English syntax",
-				code: `import "wings";
-
-func greet(req) {
-    var name = req.json["name"];
-    if (name == "") { return bad_request("Name required"); }
-    return ok("Hello, " + name + "!");
-}
-
-post("/greet", "greet");
-serve(8080);`
-			},
-			{
-				lang: "TR",
-				file: "selamla.tpr",
-				badge: "Türkçe sözdizimi",
-				code: `içe_aktar "wings";
-
-fonk selamla(req) {
-    değişken isim = req.json["name"];
-    eğer (isim == "") { döndür bad_request("İsim gerekli"); }
-    döndür ok("Merhaba, " + isim + "!");
-}
-
-post("/selamla", "selamla");
-serve(8080);`
-			}
-		]}
-	/>
-</section>
-
 <section id="playground" class="tlp-section">
 	<div class="tlp-section__head">
-		<span class="tlp-eyebrow">Canlı playground</span>
 		<h2>Doğrudan tarayıcında dene</h2>
-		<p>Kurulum yok, ayar yok. Kodu düzenle ve <strong>Çalıştır</strong>'a bas — sayfa içinde çalışır.</p>
+		<p>Kurulum yok, ayar yok. Kodu düzenle ve <strong>Çalıştır</strong>'a bas — sayfa içinde çalışır. Adım adım öğrenmek istersen <a href="/tr/oyun/">Yazıt Yolu</a>'nu oyna.</p>
 	</div>
 
 	<div class="tlp-try">
 	<TulparPlayground
 		title="merhaba.tpr — özyineleme + ternary operatörü"
 		rows={9}
-		code={`// Klasik özyineleme, tek satır dallar:  cond ? a : b
-func fib(int n) {
-    return n < 2 ? n : fib(n - 1) + fib(n - 2);
-}
-
-for (int i = 0; i < 12; i++) {
-    print("fib(" + toString(i) + ") = " + toString(fib(i)));
-}`}
+		code={playgroundCode}
 	/>
 	</div>
 </section>
 
 <section class="tlp-section">
 	<div class="tlp-section__head">
-		<span class="tlp-eyebrow">Sıfırdan bir REST API'ye</span>
 		<h2>Tek dosyada kalıcı bir CRUD servisi</h2>
 		<p>Model, route'lar ve sunucu tek bir <code>.tpr</code> dosyasında — <code>/healthz</code>, <code>/metrics</code>, <code>/openapi.json</code> ve bir Swagger UI ile bedava açılır.</p>
 	</div>
@@ -356,7 +274,6 @@ serve(8080);
 </section>
 
 <div class="tlp-cta not-content" data-cta>
-	<div class="tlp-cta__aurora" aria-hidden="true"><span></span><span></span></div>
 	<h2>Tek komutla hazır</h2>
 	<p>Araç zincirini kur, ilk programını derleyip çalıştır. macOS, Linux ve Windows.</p>
 

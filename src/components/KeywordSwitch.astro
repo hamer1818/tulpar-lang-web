@@ -1,0 +1,52 @@
+---
+/**
+ * KeywordSwitch — the landing hero's code window: one program, shown with
+ * English or Turkish keywords. The page language decides which version is
+ * printed; the other spelling of every token that differs rides along in
+ * `data-en` / `data-tr`, and the switch (wired up by LandingMotion) swaps
+ * them in place. Without JavaScript the switch stays hidden and the printed
+ * version is the whole story.
+ *
+ * Both versions must have the same shape: same tokens in the same order,
+ * same punctuation and spacing. The build fails otherwise.
+ */
+import { highlightPair } from '../lib/tulpar-highlight';
+
+type Lang = 'en' | 'tr';
+export interface Version {
+	file: string;
+	code: string;
+}
+export interface Props {
+	/** Which version the page prints. */
+	shown: Lang;
+	en: Version;
+	tr: Version;
+	/** Accessible name of the switch, in the page language. */
+	switchLabel: string;
+	caption: string;
+}
+
+const { shown, en, tr, switchLabel, caption } = Astro.props;
+const other: Lang = shown === 'en' ? 'tr' : 'en';
+const versions = { en, tr };
+const html = highlightPair({ lang: shown, code: versions[shown].code }, { lang: other, code: versions[other].code });
+const LABEL: Record<Lang, string> = { en: 'English', tr: 'Türkçe' };
+---
+
+<figure class="tlp-kw not-content" data-keyword-switch data-lang={shown}>
+	<div class="tlp-kw__slab">
+		<div class="tlp-kw__bar">
+			<span class="tlp-kw__file" data-file-en={en.file} data-file-tr={tr.file}>{versions[shown].file}</span>
+			<div class="tlp-kw__switch" role="group" aria-label={switchLabel} hidden>
+				{(['en', 'tr'] as const).map((lang) => (
+					<button type="button" data-lang={lang} aria-pressed={lang === shown ? 'true' : 'false'} lang={lang}>
+						{LABEL[lang]}
+					</button>
+				))}
+			</div>
+		</div>
+		<pre class="tlp-kw__code" translate="no"><code set:html={html} /></pre>
+	</div>
+	<figcaption class="tlp-kw__caption">{caption}</figcaption>
+</figure>

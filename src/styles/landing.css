@@ -1,0 +1,630 @@
+/* src/styles/landing.css — the landing page (splash).
+ *
+ * Identity: the night steppe a tulpar flies over. Night-blue ground,
+ * turquoise (firuze) for what is Tulpar's, madder red (kökboya) for the one
+ * action that matters, safflower (aspir) only inside the kilim band. Display
+ * type is tall and narrow like a carved stele; the hero's background mark is
+ * "Tulpar" in Orkhon script. Colour tokens live in custom.css.
+ */
+
+/* --- Page frame ------------------------------------------------------ */
+
+/* The splash template prints the frontmatter title as a lone <h1> above the
+   hero; the hero owns the h1, so drop Starlight's panel on this page only. */
+.content-panel:has(+ .content-panel .tlp-landing) { display: none; }
+.content-panel:has(.tlp-landing) { border-top: 0; }
+.sl-markdown-content:has(.tlp-landing) { max-width: none; }
+body:has(.tlp-landing) { overflow-x: clip; }
+
+.tlp-landing {
+	--tlp-slab: #0a1530; /* code slab: night in both themes */
+	--tlp-slab-line: rgba(243, 236, 221, 0.1);
+	--tlp-radius: 6px;
+	max-width: 72rem;
+	margin-inline: auto;
+}
+.tlp-landing h2::after { content: none; }
+
+/* Kilim band: stepped diamonds woven from 4px cells. */
+.tlp-landing {
+	--tlp-kilim: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='32' shape-rendering='crispEdges'%3E%3Cg fill='%233fb7a6'%3E%3Crect y='1' width='48' height='2'/%3E%3Crect y='29' width='48' height='2'/%3E%3Crect y='12' width='4' height='8'/%3E%3Crect x='44' y='12' width='4' height='8'/%3E%3C/g%3E%3Cg fill='%23b8392a'%3E%3Crect x='20' y='4' width='8' height='4'/%3E%3Crect x='16' y='8' width='16' height='4'/%3E%3Crect x='12' y='12' width='24' height='8'/%3E%3Crect x='16' y='20' width='16' height='4'/%3E%3Crect x='20' y='24' width='8' height='4'/%3E%3C/g%3E%3Cg fill='%230e1a33'%3E%3Crect x='20' y='8' width='8' height='4'/%3E%3Crect x='16' y='12' width='16' height='8'/%3E%3Crect x='20' y='20' width='8' height='4'/%3E%3C/g%3E%3Crect x='20' y='12' width='8' height='8' fill='%23e3a83b'/%3E%3C/svg%3E");
+}
+.tlp-kilim {
+	position: relative;
+	left: 50%;
+	width: 100vw;
+	height: 32px;
+	margin: 5rem 0 0 -50vw;
+	background: var(--tlp-kilim) center / 48px 32px repeat-x;
+}
+
+/* --- Buttons ---------------------------------------------------------- */
+.tlp-landing .tlp-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45rem;
+	padding: 0.72rem 1.3rem;
+	border: 1px solid transparent;
+	border-radius: var(--tlp-radius);
+	font-weight: 600;
+	font-size: 0.98rem;
+	line-height: 1.2;
+	text-decoration: none;
+	transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+.tlp-landing .tlp-btn--primary { background: var(--tlp-kokboya); color: var(--tlp-on-kokboya); }
+.tlp-landing .tlp-btn--primary:hover { background: var(--tlp-kokboya-deep); color: var(--tlp-on-kokboya); }
+.tlp-landing .tlp-btn--ghost { border-color: var(--sl-color-gray-4); color: var(--sl-color-white); }
+.tlp-landing .tlp-btn--ghost:hover { border-color: var(--sl-color-accent); color: var(--sl-color-white); }
+.tlp-landing .tlp-btn--minimal { padding-inline: 0.5rem; color: var(--sl-color-gray-2); }
+.tlp-landing .tlp-btn--minimal:hover { color: var(--sl-color-accent); }
+.tlp-landing :is(.tlp-btn, .tlp-copy, .tlp-kw__switch button, .tlp-pipe__replay):focus-visible {
+	outline: 2px solid var(--sl-color-accent);
+	outline-offset: 2px;
+}
+
+/* --- Hero ------------------------------------------------------------- */
+.tlp-hero {
+	position: relative;
+	isolation: isolate;
+	display: grid;
+	grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+	gap: 3.5rem;
+	align-items: center;
+	padding-top: 4.5rem;
+}
+
+/* "Tulpar" in Orkhon script, carved large into the night behind the hero. */
+.tlp-hero__runes {
+	position: absolute;
+	z-index: -1;
+	top: 1.5rem;
+	right: calc(50% - 50vw - 3vw);
+	font-family: var(--tlp-font-rune);
+	font-size: clamp(9rem, 27vw, 25rem);
+	line-height: 0.8;
+	white-space: nowrap;
+	/* Faintness lives in the colour, so the reveal can animate opacity 0 → 1. */
+	color: color-mix(in srgb, var(--sl-color-accent) 9%, transparent);
+	pointer-events: none;
+	user-select: none;
+}
+:root[data-theme='light'] .tlp-hero__runes { color: color-mix(in srgb, var(--sl-color-accent) 10%, transparent); }
+
+.tlp-landing .tlp-hero__title {
+	margin: 0;
+	font-family: var(--tlp-font-display);
+	font-weight: 800;
+	font-size: clamp(3rem, 5.4vw, 4.9rem);
+	line-height: 0.94;
+	letter-spacing: 0.004em;
+	color: var(--sl-color-white);
+	text-wrap: balance;
+}
+.tlp-landing .tlp-hero__lead {
+	max-width: 33rem;
+	margin: 1.6rem 0 0;
+	font-size: 1.15rem;
+	line-height: 1.6;
+	color: var(--sl-color-gray-2);
+}
+
+/* Install one-liner (hero and closing band share it). */
+.tlp-install,
+.tlp-cta__cmd {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	max-width: 37rem;
+	padding: 0.45rem 0.45rem 0.45rem 0.85rem;
+	border: 1px solid var(--sl-color-gray-5);
+	border-radius: var(--tlp-radius);
+	background: var(--sl-color-gray-6);
+}
+.tlp-landing .tlp-install { margin-top: 2rem; }
+.tlp-prompt { font-family: var(--sl-font-mono); color: var(--sl-color-accent); user-select: none; }
+.tlp-landing :is(.tlp-install, .tlp-cta__cmd) code {
+	flex: 1;
+	min-width: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	font-size: 0.82rem;
+	color: var(--sl-color-gray-1);
+	white-space: pre;
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+.tlp-landing .tlp-copy,
+.tlp-landing .tlp-install__copy,
+.tlp-landing .tlp-cta__copy {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+	flex-shrink: 0;
+	margin: 0;
+	padding: 0.4rem 0.7rem;
+	border: 1px solid var(--sl-color-gray-5);
+	border-radius: 4px;
+	background: transparent;
+	color: var(--sl-color-gray-2);
+	font: 600 0.78rem var(--sl-font);
+	cursor: pointer;
+	transition: color 0.2s ease, border-color 0.2s ease;
+}
+.tlp-landing :is(.tlp-install__copy, .tlp-cta__copy):is(:hover, :focus-visible, .is-done) {
+	color: var(--sl-color-accent);
+	border-color: var(--sl-color-accent);
+}
+.tlp-landing .tlp-install__note {
+	margin: 0.6rem 0 0;
+	font-size: 0.86rem;
+	color: var(--sl-color-gray-3);
+}
+.tlp-landing .tlp-install__note a { color: var(--sl-color-accent); }
+
+.tlp-landing .tlp-hero__actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.75rem;
+	margin-top: 1.8rem;
+}
+
+/* --- Keyword switch (hero code) ---------------------------------------- */
+.tlp-kw { margin: 0; min-width: 0; }
+.tlp-kw__slab {
+	overflow: hidden;
+	border: 1px solid var(--tlp-slab-line);
+	border-radius: 8px;
+	background: var(--tlp-slab);
+	box-shadow: 0 40px 70px -40px rgba(3, 8, 20, 0.85);
+}
+.tlp-kw__bar {
+	display: flex;
+	align-items: center;
+	gap: 1rem;
+	min-height: 2.9rem;
+	padding: 0.45rem 0.5rem 0.45rem 1.15rem;
+	border-bottom: 1px solid var(--tlp-slab-line);
+}
+.tlp-kw__file { font: 500 0.8rem var(--sl-font-mono); color: #8d99b6; }
+.tlp-kw__switch {
+	display: inline-flex;
+	margin-left: auto;
+	padding: 2px;
+	border-radius: 5px;
+	background: rgba(243, 236, 221, 0.07);
+}
+.tlp-kw__switch[hidden] { display: none; }
+.tlp-kw__switch button {
+	margin: 0;
+	padding: 0.32rem 0.8rem;
+	border: 0;
+	border-radius: 4px;
+	background: none;
+	font: 600 0.8rem var(--sl-font);
+	color: #8d99b6;
+	cursor: pointer;
+	transition: color 0.2s ease, background-color 0.2s ease;
+}
+.tlp-kw__switch button:hover { color: #f3ecdd; }
+.tlp-kw__switch button[aria-pressed='true'] { background: #f3ecdd; color: #0a1530; }
+.tlp-kw__code {
+	margin: 0;
+	padding: 1.2rem 1.3rem 1.4rem;
+	border: 0;
+	background: none;
+	font: 0.88rem/1.75 var(--sl-font-mono);
+	color: #c2c9d9;
+	overflow-x: auto;
+}
+.tlp-kw__code code { padding: 0; border: 0; background: none; font: inherit; color: inherit; }
+.tlp-kw__code .ln { display: inline-block; }
+.tlp-kw__code .kw { color: #5fd4c3; font-weight: 700; }
+.tlp-kw__code .str { color: #e8b04a; }
+.tlp-kw__code .fn { color: #f3ecdd; }
+.tlp-kw__code .num { color: #ee8b76; }
+.tlp-kw__code .cm { color: #6f7fa3; font-style: italic; }
+.tlp-kw__code [data-en] {
+	border-radius: 3px;
+	transition: background-color 0.4s ease, box-shadow 0.4s ease;
+}
+.tlp-kw__code .is-morphing {
+	background: rgba(95, 212, 195, 0.18);
+	box-shadow: 0 0 0 2px rgba(95, 212, 195, 0.18);
+	transition: none;
+}
+.tlp-landing .tlp-kw__caption {
+	margin-top: 0.85rem;
+	font-size: 0.88rem;
+	line-height: 1.5;
+	color: var(--sl-color-gray-3);
+}
+
+/* --- Sections --------------------------------------------------------- */
+.tlp-landing .tlp-section { margin: 7rem 0 0; }
+.tlp-landing .tlp-section__head { max-width: 46rem; margin: 0 0 2.5rem; }
+.tlp-landing .tlp-section__head h2 {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	font-family: var(--tlp-font-display);
+	font-weight: 800;
+	font-size: clamp(2.3rem, 4.6vw, 3.6rem);
+	line-height: 0.96;
+	letter-spacing: 0.004em;
+	color: var(--sl-color-white);
+	text-wrap: balance;
+}
+.tlp-landing .tlp-section__head p {
+	max-width: 40rem;
+	margin: 1rem 0 0;
+	font-size: 1.05rem;
+	line-height: 1.6;
+	color: var(--sl-color-gray-3);
+}
+
+/* --- Compile pipeline --------------------------------------------------- */
+.tlp-pipe {
+	--pad-x: 0rem;
+	--pad-top: 2rem;
+	--gap: 1.25rem;
+	--node: 18px;
+	--col: calc((100% - 2 * var(--pad-x) - (var(--stages) - 1) * var(--gap)) / var(--stages));
+	position: relative;
+	padding: var(--pad-top) var(--pad-x) 1.5rem;
+	border-block: 1px solid var(--tech-glass-border);
+}
+.tlp-pipe__rail {
+	position: absolute;
+	top: calc(var(--pad-top) + var(--node) / 2 - 1px);
+	left: calc(var(--pad-x) + var(--col) / 2);
+	right: calc(var(--pad-x) + var(--col) / 2);
+	height: 2px;
+	background: var(--sl-color-gray-5);
+}
+.tlp-pipe__fill {
+	position: absolute;
+	inset: 0;
+	background: var(--sl-color-accent);
+	transform-origin: left center;
+}
+/* The packet travelling the rail is a woven diamond in safflower. */
+.tlp-pipe__packet {
+	position: absolute;
+	top: -6px;
+	left: -7px;
+	width: 14px;
+	height: 14px;
+	background: var(--tlp-aspir);
+	clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+	visibility: hidden;
+}
+.tlp-pipe__stages {
+	position: relative;
+	display: grid;
+	grid-template-columns: repeat(var(--stages), 1fr);
+	gap: var(--gap);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.tlp-pipe__stage {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.3rem;
+	margin: 0;
+	text-align: center;
+	transition: opacity 0.4s ease;
+}
+.tlp-pipe__node {
+	width: var(--node);
+	height: var(--node);
+	margin-bottom: 0.7rem;
+	background: var(--sl-color-accent);
+	clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+	transition: background-color 0.3s ease;
+}
+.tlp-landing .tlp-pipe__label {
+	padding: 0.12rem 0.5rem;
+	border-radius: 3px;
+	font: 0.76rem var(--sl-font-mono);
+	color: var(--sl-color-accent-high);
+	background: var(--sl-color-accent-low);
+	white-space: nowrap;
+}
+.tlp-landing .tlp-pipe__title { margin: 0.4rem 0 0; font-size: 1rem; font-weight: 600; color: var(--sl-color-white); }
+.tlp-landing .tlp-pipe__desc { margin: 0; font-size: 0.85rem; line-height: 1.45; color: var(--sl-color-gray-3); }
+.tlp-pipe__replay {
+	display: none;
+	align-items: center;
+	gap: 0.4rem;
+	width: fit-content;
+	margin: 1.2rem 0 0 auto;
+	padding: 0.3rem 0.7rem;
+	border: 1px solid var(--sl-color-gray-5);
+	border-radius: 4px;
+	background: transparent;
+	color: var(--sl-color-gray-3);
+	font: 600 0.78rem var(--sl-font);
+	cursor: pointer;
+	transition: color 0.2s ease, border-color 0.2s ease;
+}
+.tlp-pipe__replay:hover { color: var(--sl-color-accent); border-color: var(--sl-color-accent); }
+.tlp-pipe.is-running .tlp-pipe__replay { opacity: 0.4; pointer-events: none; }
+
+/* --- Benchmarks ------------------------------------------------------- */
+.tlp-bench { max-width: 52rem; }
+.tlp-bench__row {
+	display: grid;
+	grid-template-columns: 9rem minmax(0, 1fr) 7rem;
+	align-items: center;
+	gap: 1.25rem;
+	padding: 0.85rem 0;
+	border-bottom: 1px solid var(--tech-glass-border);
+}
+.tlp-bench__name { font-weight: 600; color: var(--sl-color-gray-1); }
+.tlp-bench__tag { display: block; margin-top: 0.1rem; font: 500 0.75rem var(--sl-font-mono); color: var(--sl-color-gray-3); }
+.tlp-bench__track { height: 12px; border-radius: 2px; background: var(--sl-color-gray-6); overflow: hidden; }
+.tlp-bench__fill {
+	width: var(--val, 50%);
+	height: 100%;
+	border-radius: 2px;
+	background: var(--sl-color-gray-4);
+	transform-origin: left center;
+}
+.tlp-bench__row--hero .tlp-bench__fill { background: var(--sl-color-accent); }
+.tlp-bench__row--hero .tlp-bench__name { color: var(--sl-color-accent); }
+.tlp-bench__val {
+	text-align: right;
+	font: 600 0.92rem var(--sl-font-mono);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	color: var(--sl-color-gray-1);
+}
+.tlp-landing .tlp-bench__note { max-width: 46rem; margin: 1.3rem 0 0; font-size: 0.92rem; line-height: 1.6; color: var(--sl-color-gray-3); }
+.tlp-landing .tlp-bench__note a { color: var(--sl-color-accent); }
+
+/* --- Comparison table --------------------------------------------------- */
+.tlp-compare { max-width: 62rem; overflow-x: auto; }
+.tlp-compare table { display: table; width: 100%; margin: 0; border-collapse: collapse; font-size: 0.92rem; }
+.tlp-compare :is(th, td) {
+	padding: 0.8rem 0.9rem;
+	border: 0;
+	border-bottom: 1px solid var(--tech-glass-border);
+	text-align: left;
+	vertical-align: middle;
+	background: none;
+}
+.tlp-compare thead th { font-weight: 600; color: var(--sl-color-gray-2); border-bottom-color: var(--sl-color-gray-5); }
+.tlp-compare td { color: var(--sl-color-gray-2); }
+.tlp-compare tbody td:first-child { font-weight: 600; color: var(--sl-color-gray-1); }
+.tlp-compare .tlp-compare__highlight {
+	background: color-mix(in srgb, var(--sl-color-accent) 9%, transparent);
+	color: var(--sl-color-white);
+}
+.tlp-compare thead th.tlp-compare__highlight { color: var(--sl-color-accent); box-shadow: inset 0 3px 0 var(--sl-color-accent); }
+.tlp-compare__cell { display: inline-flex; align-items: center; gap: 0.5rem; }
+.tlp-compare__mark { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 3px; }
+.tlp-compare__mark--yes { color: var(--tlp-on-accent); background: var(--sl-color-accent); }
+.tlp-compare__mark--no { color: var(--tlp-on-kokboya); background: var(--tlp-kokboya); }
+.tlp-compare__mark--warn { color: #1c1404; background: var(--tlp-aspir); }
+
+/* --- Features: one woven grid, no cards ------------------------------- */
+.tlp-bento {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	border-top: 1px solid var(--sl-color-gray-5);
+}
+.tlp-bento__item {
+	padding: 1.6rem 1.4rem 1.8rem;
+	border-bottom: 1px solid var(--tech-glass-border);
+	border-left: 1px solid var(--tech-glass-border);
+}
+.tlp-bento__item--feature {
+	grid-column: span 2;
+	grid-row: span 2;
+	display: flex;
+	flex-direction: column;
+	padding-left: 0;
+	border-left: 0;
+}
+.tlp-bento__item--wide { grid-column: span 2; }
+.tlp-bento__icon { margin-bottom: 0.9rem; color: var(--sl-color-accent); line-height: 0; }
+.tlp-landing .tlp-bento__item h3 { margin: 0 0 0.45rem; font-size: 1.05rem; font-weight: 600; color: var(--sl-color-white); }
+.tlp-landing .tlp-bento__item--feature h3 {
+	font-family: var(--tlp-font-display);
+	font-weight: 800;
+	font-size: clamp(2rem, 3.4vw, 2.6rem);
+	line-height: 1;
+	letter-spacing: 0.004em;
+}
+.tlp-landing .tlp-bento__item p { margin: 0; font-size: 0.92rem; line-height: 1.55; color: var(--sl-color-gray-3); }
+.tlp-landing .tlp-bento__item--feature p { max-width: 28rem; font-size: 1.02rem; color: var(--sl-color-gray-2); }
+.tlp-landing .tlp-bento__item code { font-size: 0.86em; color: var(--sl-color-accent-high); }
+.tlp-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem 1.1rem;
+	margin: auto 0 0;
+	padding: 1.6rem 0 0;
+	list-style: none;
+}
+.tlp-landing .tlp-chips li {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin: 0;
+	font: 500 0.82rem var(--sl-font-mono);
+	color: var(--sl-color-gray-2);
+	transition: opacity 0.3s ease;
+}
+.tlp-chips li::before {
+	content: "";
+	width: 7px;
+	height: 7px;
+	background: var(--sl-color-accent);
+	clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+	transition: background-color 0.3s ease;
+}
+.tlp-landing .tlp-chips code { padding: 0; border: 0; background: none; color: inherit; font-size: inherit; }
+
+/* --- Playground --------------------------------------------------------- */
+.tlp-landing .tlp-try { max-width: 62rem; }
+.tlp-landing .tulpar-playground { margin: 0; }
+
+/* --- CRUD: code + the routes it boots --------------------------------- */
+.tlp-crud {
+	display: grid;
+	grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+	gap: 1.5rem;
+	align-items: start;
+}
+.tlp-crud__code .expressive-code { margin: 0; }
+.tlp-routes {
+	padding: 1rem 1.15rem 1.15rem;
+	border: 1px solid var(--tech-glass-border);
+	border-radius: 8px;
+	background: var(--sl-color-gray-6);
+}
+.tlp-routes__head {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	padding-bottom: 0.75rem;
+	border-bottom: 1px solid var(--tech-glass-border);
+	font-weight: 600;
+	font-size: 0.86rem;
+	color: var(--sl-color-gray-2);
+}
+.tlp-routes__head .tlp-icon { color: var(--sl-color-accent); }
+.tlp-landing :is(.tlp-routes__head, .tlp-routes li) code { padding: 0; border: 0; background: none; font-family: var(--sl-font-mono); }
+.tlp-landing .tlp-routes ul { margin: 0.4rem 0 0; padding: 0; list-style: none; }
+.tlp-landing .tlp-routes li {
+	display: grid;
+	grid-template-columns: 3.2rem auto 1fr;
+	align-items: center;
+	gap: 0.65rem;
+	margin: 0;
+	padding: 0.55rem 0.35rem;
+	border-bottom: 1px dashed var(--tech-glass-border);
+	border-radius: 4px;
+	font-size: 0.84rem;
+	transition: opacity 0.3s ease;
+}
+.tlp-landing .tlp-routes li code { font-size: 0.85rem; color: var(--sl-color-white); }
+.tlp-routes__m {
+	padding: 0.15rem 0;
+	border-radius: 3px;
+	text-align: center;
+	font: 700 0.68rem var(--sl-font-mono);
+	color: var(--sl-color-accent);
+	background: var(--sl-color-accent-low);
+}
+.tlp-routes__m--post { color: var(--tlp-aspir-text); background: color-mix(in srgb, var(--tlp-aspir) 16%, transparent); }
+.tlp-routes__m--ui { color: var(--sl-color-gray-1); background: var(--sl-color-gray-5); }
+.tlp-routes__note { justify-self: end; text-align: right; font-size: 0.76rem; color: var(--sl-color-gray-3); }
+.tlp-landing .tlp-routes__foot { margin: 0.9rem 0 0; font-size: 0.86rem; line-height: 1.55; color: var(--sl-color-gray-3); }
+.tlp-landing .tlp-routes__foot a { color: var(--sl-color-accent); }
+
+/* --- Closing band ------------------------------------------------------- */
+.tlp-landing .tlp-cta { position: relative; margin: 7rem 0 0; padding: 4.5rem 0 1rem; }
+.tlp-cta::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	left: 50%;
+	width: 100vw;
+	height: 32px;
+	margin-left: -50vw;
+	background: var(--tlp-kilim) center / 48px 32px repeat-x;
+}
+.tlp-landing .tlp-cta h2 {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	font-family: var(--tlp-font-display);
+	font-weight: 800;
+	font-size: clamp(2.3rem, 4.6vw, 3.6rem);
+	line-height: 0.96;
+	color: var(--sl-color-white);
+}
+.tlp-landing .tlp-cta > p { max-width: 36rem; margin: 1rem 0 0; font-size: 1.05rem; color: var(--sl-color-gray-3); }
+.tlp-landing .tlp-cta__cmd { margin-top: 1.8rem; }
+.tlp-landing .tlp-cta__links { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.6rem; }
+
+/* --- Scroll progress (landing and doc pages) --------------------------- */
+.tlp-progress {
+	position: fixed;
+	z-index: 10;
+	top: var(--sl-nav-height, 3.5rem);
+	left: 0;
+	right: 0;
+	height: 2px;
+	background: var(--sl-color-accent);
+	transform: scaleX(0);
+	transform-origin: left center;
+	pointer-events: none;
+}
+
+/* --- Narrow screens ----------------------------------------------------- */
+@media (max-width: 56rem) {
+	.tlp-hero { grid-template-columns: minmax(0, 1fr); gap: 3rem; padding-top: 2.5rem; }
+	.tlp-hero__runes { top: 0; right: -2rem; font-size: 40vw; }
+	.tlp-bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.tlp-bento__item--feature { padding-right: 0; }
+	.tlp-bento__item:nth-child(2n + 1):not(.tlp-bento__item--feature) { padding-left: 0; border-left: 0; }
+	.tlp-crud { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 50rem) {
+	.tlp-pipe { --pad-top: 1.6rem; }
+	.tlp-pipe__stages { grid-template-columns: 1fr; gap: 1.5rem; }
+	.tlp-pipe__stage { align-items: flex-start; padding-left: calc(var(--node) + 1.1rem); text-align: left; }
+	.tlp-pipe__node { position: absolute; left: 0; top: 0.1rem; margin: 0; }
+	.tlp-landing .tlp-pipe__title { margin-top: 0.2rem; }
+	/* Vertical rail from the first node to the last; LandingMotion measures
+	   the span into --rail-h (hidden until then). */
+	.tlp-pipe__rail {
+		top: calc(var(--pad-top) + 0.1rem + var(--node) / 2);
+		left: calc(var(--pad-x) + var(--node) / 2 - 1px);
+		right: auto;
+		width: 2px;
+		height: var(--rail-h, 0px);
+	}
+	.tlp-pipe__fill { transform-origin: center top; }
+	.tlp-pipe__packet { top: -7px; left: -6px; }
+	.tlp-bench__row { grid-template-columns: 6.5rem minmax(0, 1fr) 5.5rem; gap: 0.8rem; }
+}
+@media (max-width: 34rem) {
+	.tlp-bento { grid-template-columns: minmax(0, 1fr); }
+	.tlp-bento__item,
+	.tlp-bento__item--feature,
+	.tlp-bento__item--wide { grid-column: auto; grid-row: auto; padding-inline: 0; border-left: 0; }
+	.tlp-bench__row { grid-template-columns: minmax(0, 1fr) auto; }
+	.tlp-bench__track { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* --- Motion start states: only while LandingMotion drives (.tlp-anim) --- */
+.tlp-anim :is(.tlp-hero__runes, .tlp-hero__title, .tlp-hero__lead, .tlp-install, .tlp-install__note, .tlp-hero__actions > *, .tlp-kw) {
+	visibility: hidden;
+}
+.tlp-anim .tlp-kw__code .ln { clip-path: inset(0 100% 0 0); }
+.tlp-anim .tlp-bench__fill { transform: scaleX(0); }
+.tlp-anim .tlp-pipe__replay { display: flex; }
+.tlp-anim .tlp-pipe__fill { transform: scaleX(0); }
+.tlp-anim .tlp-pipe__stage:not(.is-lit) { opacity: 0.38; }
+.tlp-anim .tlp-pipe__stage:not(.is-lit) .tlp-pipe__node { background: var(--sl-color-gray-4); }
+.tlp-anim .tlp-chips li:not(.is-on) { opacity: 0.35; }
+.tlp-anim .tlp-chips li:not(.is-on)::before { background: var(--sl-color-gray-4); }
+.tlp-anim .tlp-routes li:not(.is-on) { opacity: 0.22; }
+@media (max-width: 50rem) {
+	.tlp-anim .tlp-pipe__fill { transform: scaleY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+	.tlp-pipe__stage,
+	.tlp-pipe__node,
+	.tlp-kw__code [data-en] { transition: none; }
+}
