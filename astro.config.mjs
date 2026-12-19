@@ -6,6 +6,8 @@ import sitemap from '@astrojs/sitemap';
 // https://astro.build/config
 export default defineConfig({
 	site: 'https://tulparlang.dev',
+	// The Turkish game lives at /tr/oyun/; the sidebar's localized link lands here.
+	redirects: { '/tr/play/': '/tr/oyun/' },
 	integrations: [
 		starlight({
 			title: {
@@ -77,6 +79,8 @@ export default defineConfig({
 					items: [
 						{ label: 'Getting Started', translations: { tr: 'Başlarken' }, slug: 'intro/getting-started' },
 						{ label: 'Installation', translations: { tr: 'Kurulum' }, slug: 'intro/installation' },
+						// Starlight prefixes the locale, so Turkish gets /tr/play/, redirected below.
+						{ label: 'Yazıt Yolu (game)', translations: { tr: 'Yazıt Yolu (oyun)' }, link: '/play/', badge: { text: { en: 'New', tr: 'Yeni' }, variant: 'tip' } },
 						{ label: 'FAQ', translations: { tr: 'Sıkça Sorulan Sorular' }, slug: 'faq' },
 					],
 				},
